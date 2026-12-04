@@ -245,7 +245,13 @@ Custom properties can't be used in media queries, so these are named constants. 
 | `--bp-md` | `48rem` (768px) | `max-width: 767px` and `min-width: 768px` in detail.css only |
 | `--bp-lg` | `60rem` (960px) | `max-width: 960px` in styles.css |
 
-**Flag: the CSS is desktop first.** Every query is `max-width` and overrides a desktop default. The rules require mobile first. New CSS starts at the single-column layout and adds `min-width` queries. Rewrite the existing queries when each file is next touched. detail.css switches row-expand to dialog at 768px, while everything else switches at 640px and 960px. That works today but is a third breakpoint; decide in Phase 1 wireframes whether to keep it.
+**Flag: the CSS is desktop first.** Every query is `max-width` and overrides a desktop default. The rules require mobile first.
+
+**Policy (approved by `bp-pm`, 2026-12-04):** convert to mobile first when a file is touched, not all at once.
+- New CSS starts at the single-column layout and adds `min-width` queries at `--bp-sm`, `--bp-md`, `--bp-lg`.
+- When a task edits a rule block that sits inside a `max-width` query, or the base rule that query overrides, that task rewrites the block as base plus `min-width`. It leaves untouched blocks alone.
+- A rewrite must not change the rendered layout at 360, 640, 768, 960, and 1280px. The PR includes before and after screenshots at those widths.
+- Never mix `max-width` and `min-width` for the same selector in one file. detail.css switches row-expand to dialog at 768px, while everything else switches at 640px and 960px. That works today but is a third breakpoint; decide in Phase 1 wireframes whether to keep it.
 
 ---
 
