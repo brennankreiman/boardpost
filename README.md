@@ -24,6 +24,12 @@ On a wide screen the listing opens in a dialog over the board. The list undernea
 
 While a listing is open, the page address includes `?event=` and that event's id. A shared or reloaded link opens the listing again when the board has loaded that event.
 
+## Monthly looks
+
+[theme-preview.html](public/theme-preview.html) is a gallery of monthly looks. It is not the live board yet. Each month is a small board with the name, a filter row, an event row, and a button, shown at desktop width and phone width so the look can be reviewed on its own.
+
+The sixteen months are 2026-12 frost, 2027-01 ink, 2027-02 clay, 2027-03 win95, 2027-04 grid, 2027-05 bubble, 2027-06 bleach, 2027-07 night, 2027-08 fair, 2027-09 terminal, 2027-10 newsprint, 2027-11 wool, 2027-12 ice, 2028-01 blueprint, 2028-02 riso, and 2028-03 earlyweb.
+
 ## Add an event
 
 **Add an event** on the board asks for the name, event date, register-by date, cost, category, and optional location, description, registration URL, and more info URL. A description can be up to 600 characters. A more info URL has to start with http:// or https://. The visitor stays on the board. The form posts to the Cloudflare Worker at `https://boardpost-submissions.brennankreiman.workers.dev`.
