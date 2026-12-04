@@ -4,17 +4,37 @@ Cycling events board. Static files on GitHub Pages. Visitors submit events throu
 
 Read this before changing the board, the year files, or the submission Worker. The short version is `.cursor/rules/boardpost-flow.mdc`.
 
+## Platform migration (planned)
+
+boardpost is moving to a Cloudflare Worker + D1 platform under the boardpost Platform Plan (2026-12-04, copied to `docs/prd/boardpost-platform-plan.md` by P0-ORC-1). The decision, its consequences, and the alternatives rejected are in [`docs/adr/0001-platform.md`](docs/adr/0001-platform.md). The target is:
+
+- One Worker serves `public/` (static-assets binding) and `/api/*` from one origin. D1 is the event store, and R2, Cron Triggers, the Rate Limiting binding, and Turnstile are also used.
+- Passwordless magic-link login with server sessions in D1. No OAuth in v1.
+- Stripe Connect Standard accounts with direct charges, so the organizer is merchant of record. Stripe Sandboxes only, never test mode. Every Stripe question goes to the product owner first.
+- No bundler. Relative asset URLs. Shared validation in `public/lib`.
+
+**This document still describes what is live today.** The migration happens phase by phase. Each phase's PR reverses only the decisions it changes and updates this file and `boardpost-flow.mdc` in the same PR. Until then, follow the decisions below as written.
+
 ## Decisions already made
 
-Do not reintroduce these unless the task says to:
+Do not reintroduce or reverse these unless the task says to. Each one marked *Planned reversal* still holds until the named phase lands.
 
 - No local passwords, sessions, Google/GitHub/Apple/Strava login, roles, or per-user submission quotas.
+  *Planned reversal: Phase 2 (P2-API-1 to P2-API-3) adds magic-link login, D1 sessions, and roles. Passwords and OAuth stay out of v1, and per-user quotas are not planned.*
 - No SQLite, Postgres, or other database. The event store is JSON in git.
+  *Planned reversal: Phase 1 (P1-API-1 to P1-API-5) makes D1 the event store. Year files become an export.*
 - The review queue is GitHub issues labeled `submission`, not an in-app admin screen.
+  *Planned reversal: Phase 1 (P1-API-6, P1-ORC-1) ends the issue queue, and bots moderate through the service-token moderation API. Phase 2 (P2-API-3, P2-FE-2) adds the in-app admin queue.*
 - An event is public only after its object is merged into `public/data/events/YYYY.json`.
+  *Planned reversal: Phase 1 (P1-API-3, P1-API-4). An event is public when its D1 row is `published`.*
 - The visitor never sees GitHub. The form stays on the board and the Worker response is `{ "ok": true }` with no issue URL.
+  *Not reversed. The Phase 1 contract (P1-API-1) may change the response body, but visitors still never see GitHub.*
 - Asset URLs stay relative (`styles.css`, `data/events/2026.json`) so the same files work on localhost, `https://brennankreiman.github.io/boardpost/`, and a future custom domain.
+  *Not reversed. Phase 0 (P0-API-1) also serves these files from the Worker origin.*
 - Validation and duplicate detection live in `public/lib` and are imported by the browser, the Worker, and the tests. Do not copy that logic into a second implementation.
+  *Not reversed.*
+- Hosting: the static site is on GitHub Pages, and the Worker is a separate `*.workers.dev` origin.
+  *Planned reversal: Phase 0 (P0-API-1, P0-API-2) moves the site to the Worker's static assets on the custom domain, with staging and production envs and CI deploys. Pages redirects during cutover and then retires.*
 
 ## Browse flow
 
