@@ -25,7 +25,7 @@ These are two different switches. Auto-post happens only if both allow it. `AUTO
 
    `flagged=0` excludes rows the bot already flagged, so items do not loop.
 3. **Check results** use the enum `pass | fail | unknown`.
-4. **`POST /api/moderation/:id/publish`**: body `{actor: {version}, decision: "auto_post", criteria_version, reasons: [{check, result, detail}], evidence, expected_revision}`. The server refuses with 422 unless every check is `pass`.
+4. **`POST /api/moderation/:id/publish`**: body `{actor: {version}, decision: "auto_post", criteria_version, reasons: [{code, result, detail}], evidence, expected_revision}`. The server refuses with 422 unless every check is `pass`.
 5. **`POST /api/moderation/:id/reject`**: body `{actor: {version}, reason_codes: (spam|not_cycling|profanity|inappropriate)[], public_summary, reasons, evidence, criteria_version, expected_revision}`. The bot never auto-rejects for invalid input or a duplicate; those go to human review.
 6. **`POST /api/moderation/:id/flag`** (new, no status change): body `{actor: {version}, decision: "human_review" | "would_auto_post", criteria_version, expected_revision, payload}`. `payload` holds the failing checks, the model's assessment, page evidence, and suggested field fixes. The Phase 2 admin queue shows it.
 7. **Server rules for every mutation:**
