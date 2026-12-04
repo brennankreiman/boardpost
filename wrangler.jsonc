@@ -44,6 +44,53 @@
       "secrets": {
         "required": ["GITHUB_TOKEN"]
       }
+    },
+    // P0-API-2. Deployed only by CI (.github/workflows/deploy.yml); agents never deploy.
+    // PLACEHOLDERS until the product owner answers (via bp-pm): Worker names (D4),
+    // hostnames (P0-ORC-2), and staging submissions (D20).
+    "staging": {
+      "name": "boardpost-staging",
+      "workers_dev": true,
+      "assets": {
+        "directory": "./public",
+        "binding": "ASSETS",
+        "run_worker_first": ["/api/*"],
+        "html_handling": "auto-trailing-slash",
+        "not_found_handling": "none"
+      },
+      "vars": {
+        "GITHUB_OWNER": "brennankreiman",
+        // Placeholder: staging must not open issues in the production repo, where the review
+        // bots would triage them. D20 recommendation (b): no GITHUB_TOKEN on staging, so
+        // submissions return 503 until Phase 1 moves them to D1.
+        "GITHUB_REPO": "REPLACE-staging-submissions-repo",
+        // Browsers send Origin on same-origin POSTs too, so each env lists its own origin.
+        "ALLOWED_ORIGINS": "https://boardpost-staging.brennankreiman.workers.dev"
+      },
+      "secrets": {
+        "required": ["GITHUB_TOKEN"]
+      }
+      // "routes": [{ "pattern": "<staging host from P0-ORC-2>", "custom_domain": true }]
+    },
+    "production": {
+      "name": "boardpost-production",
+      "workers_dev": true,
+      "assets": {
+        "directory": "./public",
+        "binding": "ASSETS",
+        "run_worker_first": ["/api/*"],
+        "html_handling": "auto-trailing-slash",
+        "not_found_handling": "none"
+      },
+      "vars": {
+        "GITHUB_OWNER": "brennankreiman",
+        "GITHUB_REPO": "boardpost",
+        "ALLOWED_ORIGINS": "https://boardpost-production.brennankreiman.workers.dev"
+      },
+      "secrets": {
+        "required": ["GITHUB_TOKEN"]
+      }
+      // "routes": [{ "pattern": "<production host from P0-ORC-2>", "custom_domain": true }]
     }
   }
 }
