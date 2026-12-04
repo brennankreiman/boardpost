@@ -492,6 +492,41 @@ Submit errors use the form note (6.8), not this panel.
 | Submit form, extra fields | `local.html` `#event-form`: City (required), Region with `<datalist>`, Description `<textarea maxlength="600">`, More info URL | Textarea styled per 6.7. Validation for these fields is `public/lib/validate-local-submission.js` (owned by `bp-api`). No CSS here. |
 | Submit dialog scroll | `local.css` `.event-dialog { max-height; overflow: auto }` | Needed on the main board too (6.5). |
 
+### 6.13 Event detail behavior (both boards)
+
+Decided 2026-12-04 to settle QA-P0-04 (`docs/qa/phase-0.md` §7). Both boards implement this exactly, in P0-FE-2. "Opener" means the event's `.event-name-btn`.
+
+| Behavior | Intended | Main today (`filter-ui-submit-defaults`) | Local today (`local-events`) |
+|---|---|---|---|
+| Treatment | Below `--bp-md` (768px, `usesDesktopDetail()`): expand the row in place. From 768px: modal `#detail-dialog`. | same | same |
+| URL on open | `?event=<id>` with `history.pushState`, so Back closes the detail. Switching straight from one open event to another uses `replaceState`, so detail views don't stack. | `replaceState` (Back leaves the page) | `pushState` |
+| URL on close (close button, Esc, backdrop, toggle) | If the current entry is one we pushed (`history.state?.eventId`), call `history.back()`. Otherwise (opened from a deep link), use `replaceState` to drop `event`. Either way, closing never adds a history entry. | `replaceState` | `pushState` (each close adds an entry) |
+| Back / Forward | `popstate` reads `?event=` and opens or closes to match | not handled | handled |
+| Second activation of the opener | Toggles: closes the expanded row. `aria-expanded` follows. | ignored | toggles |
+| Backdrop click (dialog) | Closes the detail dialog. **Not** the submit dialog: a stray click there would lose typed input. | doesn't close | closes |
+| Esc | Closes the dialog (native). Collapses an expanded row when focus isn't in an input, select, or textarea. | both | dialog only |
+| Focus on close | Back to the opener, found by event id after re-render. If it's no longer rendered, `#result-count`. See the P0-FE-2 change list, item B. | not handled | not handled |
+| Viewport crosses 768px with a detail open | The detail **stays open** and changes treatment (dialog to expanded row, or back). The URL is unchanged. Nothing is announced. | dialog closes and `?event=` is cleared (QA-P0-02) | same bug |
+| Deep link to an unknown id | No detail. Drop `event` with `replaceState` and show the "isn't on the board" notice (`docs/design/phase-1/board-states.md` §3.7; until Phase 1, drop it silently). | keeps `?event=` | drops it silently |
+| Deep link to an event that is loaded but hidden by the current filters | Open it in the **dialog at any width**, because there is no row to expand. Closing returns focus to `#result-count`. | dialog on desktop, nothing on narrow screens | nothing |
+
+**Implementation note for QA-P0-02.** `HTMLDialogElement.close()` fires `close` asynchronously, so a flag set before the call and cleared right after it has already reset when the handler runs. Use a one-shot flag that the handler itself consumes:
+
+```js
+let programmaticClose = false;
+function closeDialogQuietly() {
+  if (!detailDialog.open) return;
+  programmaticClose = true;
+  detailDialog.close();
+}
+detailDialog.addEventListener("close", () => {
+  if (programmaticClose) { programmaticClose = false; return; }
+  dismissDetail(); // user closed it with Esc; buttons and backdrop call dismissDetail() directly
+});
+```
+
+Also reset `programmaticClose = false` in `showModal()` paths, so a close that never fired can't swallow the next real one.
+
 ---
 
 ## 7. Themes
