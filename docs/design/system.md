@@ -9,9 +9,13 @@ Everything below comes from the CSS that exists today. Nothing is invented witho
 | File | Where it lives | What it adds |
 |---|---|---|
 | `public/styles.css` | Default branch `cursor/cycling-events-board-mvp`. Identical on `filter-ui-submit-defaults`, `local-events`, and `event-detail`. | Root variables, header, filters, board rows, buttons, pill, empty/error, submit dialog |
-| `public/detail.css` | `origin/cursor/filter-ui-submit-defaults` (also `event-detail`, `monthly-themes`) | Textarea, expanded row (mobile), event detail dialog (desktop) |
-| `public/local.css` | `origin/cursor/local-events` | Header action wrap, event name button, place line, a second version of the detail dialog and textarea |
-| `public/themes/*.css` | `origin/cursor/filter-ui-submit-defaults`, `monthly-themes` | 16 themes, scoped by `[data-theme]`. They use **no** custom properties. See "Themes" below. |
+| `public/detail.css` | **Pending merge via P0-ORC-1 PRs.** `origin/cursor/filter-ui-submit-defaults` (also `event-detail`, `monthly-themes`). Markup: that branch's `public/index.html` (`#detail-dialog`) and `public/app.js`. Viewport switch: `usesDesktopDetail()` in `public/lib/event-detail.js`. | Textarea, expanded row (mobile), event detail dialog (desktop) |
+| `public/local.css` | **Pending merge via P0-ORC-1 PRs.** `origin/cursor/local-events`. Markup: `public/local.html`, `public/local.js`. | Local board: header action wrap, event name button, place line, a second version of the detail dialog and textarea |
+| `public/themes/*.css` | **Pending merge via P0-ORC-1 PRs.** `origin/cursor/filter-ui-submit-defaults`, `monthly-themes` | 16 themes, scoped by `[data-theme]`. They use **no** custom properties. See "Themes" below. |
+
+Nothing from the pending branches is merged into this branch. This doc describes them so the P0-ORC-1 PRs have one target to reconcile against.
+
+Docs only: this task changes no CSS. The token names, the `:root` block (section 8), and the fixes (section 9) are the contract that later FE tasks and PT-ENG-1 apply.
 
 Contrast ratios were computed with the WCAG 2.1 relative luminance formula. Translucent backgrounds were composited over the page color that sits under them, and the result was measured. The worst case is the darkest gradient stop, `#c5d8b8`. The `.grain` overlay (multiply, 35% opacity) darkens the page by a small amount that was not measured. QA should sample real pixels for the pairs marked **marginal**.
 
@@ -294,6 +298,30 @@ Change each when its file is next edited. Don't do a big-bang refactor.
 
 Each component lists its classes, its tokens, its states, and its accessibility notes. "Today" means the default branch unless a file is named.
 
+### 6.0 Component source index
+
+| Component | Source file (branch) | Selectors |
+|---|---|---|
+| Page shell, header | `styles.css` (default) | `body`, `.grain`, `.site-header`, `.brand`, `.brand a`, `.tagline`, `.header-actions`, `main` |
+| Header actions (wrap) | `local.css` (`local-events`, pending) | `.header-actions` (adds `gap`, `flex-wrap`) |
+| Filter bar | `styles.css` (default) | `.filters`, `.filters > .grow`, `.date-clear-row`, `.date-range`, `.clear-slot`, `.btn-clear` |
+| Result count | `styles.css` (default) | `.board-meta`, `.board-meta p`, `#result-count` |
+| Board and rows | `styles.css` (default) | `.board`, `.event-row`, `.event-row:hover`, `.event-name`, `.event-location`, `.meta-label`, `.meta-value`, `.deadline.warn .meta-value` |
+| Row, expandable | `detail.css` (`filter-ui-submit-defaults`, pending) | `.event-row` (cursor), `.event-row a/button`, `.event-row.is-expanded`, `.event-row.is-expanded:hover`, `.event-row.is-expanded > :not(.event-main):not(.event-detail)` |
+| Row, local variant | `local.css` (`local-events`, pending) | `.event-name-btn`, `.event-name-btn:hover`, `.event-place`, `.event-row`, `.event-row.is-expanded` |
+| Expanded row detail (mobile) | `detail.css` and `local.css` (pending; conflicting) | `.event-detail`, `.detail-facts`, `.detail-actions`, `.detail-copy` / `.detail-description`, `.detail-kicker` (local only), `.detail-location`, `.detail-dismiss` |
+| Category badge | `styles.css` (default) | `.category-pill`; inline `style` in `app.js` |
+| Buttons | `styles.css` (default) | `.btn`, `.btn:hover`, `.btn-primary`, `.btn-primary:hover`, `.btn-ghost`, `.btn-register`, `.btn-register:hover`, `.icon-close`, `.empty button` |
+| Form fields | `styles.css` (default) | `.field`, `.field em`, `.field input`, `.field select`, `:focus` on both |
+| Textarea | `detail.css` and `local.css` (pending; two copies) | `.field textarea`, `.field textarea:focus` |
+| Submit dialog | `styles.css` (default); `local.css` adds scrolling | `.event-dialog`, `.event-dialog::backdrop`, `.event-dialog form`, `.event-dialog header`, `.event-dialog h2`, `.form-grid`, `.span-2`, `.form-actions` |
+| Form note | `styles.css` (default) | `.form-note`, `.form-note[data-kind="error"]`, `.form-note[data-kind="ok"]` |
+| Detail dialog (desktop) | `detail.css` (pending) | `.detail-dialog`, `::backdrop`, `.detail-sheet`, `.detail-top`, `.detail-heading`, `.detail-dialog h2`, `.detail-dialog .icon-close`, `:focus-visible` rules, `[hidden]` rule |
+| Detail dialog (local) | `local.css` (pending) | `.detail-dialog`, `::backdrop`, `.detail-card`, `.detail-card header`, `.detail-dialog h2` |
+| Empty and error states | `styles.css` (default) | `.empty`, `.error-state` |
+| Entrance motion | `styles.css` (default) | `@keyframes rise` |
+| Themes | `themes/*.css` (pending) | `[data-theme="<name>"] …` |
+
 ### 6.1 Buttons
 
 | Variant | Class | Fill / text | Use |
@@ -442,6 +470,21 @@ System:
 Gaps: there is no retry. Add a `.btn-ghost` "Try again" button that re-runs the load. Write copy in `docs/design/phase-1/`. Muted text fails here the same way it does in the empty state, and passes with the new token.
 
 Submit errors use the form note (6.8), not this panel.
+
+### 6.12 Local board pieces (`local-events`, pending merge via P0-ORC-1 PRs)
+
+`public/local.html` is a second page. It loads `styles.css` and then `local.css`, and reuses the board's shell, filters, rows, dialogs, and states. Differences:
+
+| Piece | Source | Notes |
+|---|---|---|
+| Header nav | `local.html` `.header-actions`: `a.btn.btn-ghost` "Board" plus `.btn-primary` "Submit a local event"; `local.css` `.header-actions { gap; flex-wrap }` | First cross-page nav. On the same branch, `index.html` links back with `a.btn.btn-ghost` "Local". Two ghost-button links are a stopgap. Phase 1 wireframes decide the nav pattern. |
+| Filter bar, four controls | `local.html` `.filters`: Search, Category, Region, City, then the date row | No new CSS. The two-column `.filters` grid places four controls as 2×2 on desktop. That works, but it is not designed. Wireframe it in Phase 1. |
+| Event name as a button | `local.css` `.event-name-btn` | The keyboard path into the detail (see 6.3). `local.js` puts `aria-expanded` on the `<article>`, not on the button. Move it to the button. |
+| Place line | `local.css` `.event-place` | City, region, and location, joined by `placeLine()` in `local.js`. `--color-text` semibold, `--text-sm`. |
+| Expanded row | `local.css` `.event-detail`, `.detail-kicker`, `.detail-description`, `.detail-facts`, `.detail-actions` | Same pattern as detail.css. Canonical values are in 6.4. |
+| Detail dialog | `local.html` `#detail-dialog > .detail-card`; `local.css` `.detail-dialog`, `.detail-card` | Same component as the detail.css dialog. Use `.detail-sheet` (6.4). |
+| Submit form, extra fields | `local.html` `#event-form`: City (required), Region with `<datalist>`, Description `<textarea maxlength="600">`, More info URL | Textarea styled per 6.7. Validation for these fields is `public/lib/validate-local-submission.js` (owned by `bp-api`). No CSS here. |
+| Submit dialog scroll | `local.css` `.event-dialog { max-height; overflow: auto }` | Needed on the main board too (6.5). |
 
 ---
 
