@@ -25,6 +25,7 @@ Environments: Stripe **Sandboxes** only (one for dev, one for staging). Test mod
 | SQ-4 | P5-ORC-1 | Checkout (hosted) or Payment Element? | plan / 2026-12-04 | open, ask at Phase 5 kickoff |
 | SQ-5 | P5-ORC-1 | Application fee amount and model, and whether it is refunded on refunds. | plan / 2026-12-04 | open, ask at Phase 5 kickoff |
 | SQ-6 | P5-ORC-1 | Payment webhook event list and dispute handling. | plan / 2026-12-04 | open, ask at Phase 5 kickoff |
+| SQ-8 | P4-API-3 | Webhook endpoints: one endpoint and signing secret for both platform-account and Connect events, or two endpoints (adding a second secret name)? | bp-api / 2026-12-04 | open, ask at Phase 4 kickoff |
 | SQ-7 | P5-ORC-3 | Live cutover: live keys and the live webhook endpoint. | plan / 2026-12-04 | open, ask at go-live |
 
 ## Answered
