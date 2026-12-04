@@ -28,6 +28,7 @@ See the studio list in `jobs/boardpost/notes/secrets-needed.md`. Each name is se
 | --- | --- | --- | --- | --- |
 | `GITHUB_TOKEN` | today; retired in Phase 1 | `.dev.vars` | set | set |
 | `MODERATION_TOKEN` | Phase 1 (P1-API-6) | | | |
+| `MODERATION_ADMIN_TOKEN` | Phase 1 (P1-API-6, pending PO) | | | |
 | `SESSION_SECRET` | Phase 2 | | | |
 | `EMAIL_API_KEY` | Phase 2 | | | |
 | `STRIPE_SECRET_KEY` | Phase 4 | dev Sandbox | staging Sandbox | live (P5-ORC-3) |
