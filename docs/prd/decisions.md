@@ -50,6 +50,15 @@ These are two different switches. Auto-post happens only if both allow it. `AUTO
 11. **Admin unpublish:** `POST /api/moderation/:id/unpublish` (`published → cancelled`, admin token only, logged), so a bad auto-post can be reverted with no git commit before Phase 2's admin UI exists. *Needs product-owner confirmation.*
 12. **Until P1-API-6 exists:** the bots run behind a queue adapter (GitHub-issue backend plus an in-repo fake of this contract). On the issue flow, auto-post is **dry run only**. Real auto-post needs P1-API-6, `BOT_PUBLISH_ENABLED=true`, bot `AUTO_POST_MODE=on`, and product-owner sign-off on `docs/auto-post-criteria.md`.
 
+13. **Contract-test requirements** (from bp-qa's review, for the P1-API-1 OpenAPI, so the tests are deterministic):
+    - Each `criteria_version` declares its list of required checks. Publish returns 422 if any required check is missing or not `pass`; an empty or partial `reasons` array never passes. An unknown `criteria_version` returns 422.
+    - Every 4xx body carries a machine-readable `error.code` (e.g. `checks_incomplete`, `invalid_submission`, `duplicate`, `not_pending`, `revision_mismatch`), because 409 and 422 each have several causes.
+    - The order of checks is fixed: auth 401/403 → kill switch 403 → idempotency replay → 412 revision → 409 state → 422/409 validation. A replay of a known key returns the original response even if the row has since changed. The same key with a different body returns 422 `idempotency_key_reused`.
+    - A missing `expected_revision` returns 428.
+    - A rate-limit response is 429 with `Retry-After`.
+    - The `duplicates[]` list in pending never includes the row itself.
+    - A call with an invalid or missing token is logged with actor `unauthenticated` and no body fields.
+
 **Not stored:** submitter IP or IP hash. The bots don't need it. Storing it would be a separate privacy decision for the product owner.
 **Open, bot side:** hosted egress for organizer-page fetches (product-owner checklist D8). Without it, every URL-based criterion fails, so nothing auto-posts in production.
 
