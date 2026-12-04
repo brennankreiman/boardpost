@@ -4,7 +4,7 @@ Cycling events board. Static files on GitHub Pages. Visitors submit events throu
 
 Read this before changing the board, the year files, or the submission Worker. The short version is `.cursor/rules/boardpost-flow.mdc`.
 
-## Platform migration (planned)
+## Platform migration in progress (see `docs/adr/0001-platform.md`)
 
 boardpost is moving to a Cloudflare Worker + D1 platform under the boardpost Platform Plan (2026-12-04, copied to `docs/prd/boardpost-platform-plan.md` by P0-ORC-1). The decision, its consequences, and the alternatives rejected are in [`docs/adr/0001-platform.md`](docs/adr/0001-platform.md). The target is:
 

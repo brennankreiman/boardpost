@@ -53,7 +53,28 @@ boardpost moves, in stages (Phases 0 to 5 of the plan), to the following platfor
 
 ### Stripe scope of this ADR
 
-This ADR records only the Stripe decisions the plan locks. It does not decide account-creation parameters, the webhook event list, Checkout versus Payment Element, the fee model, fee refunds, disputes, or Sandbox setup. Those are open questions for the product owner, raised through the Orchestrator before any build (P4-ORC-1, P5-ORC-1) and logged in `docs/prd/stripe-questions.md`.
+This ADR records only the Stripe decisions the plan locks. Everything below is **open, escalated to the product owner** through the Orchestrator. Nothing is built against these until the answers are logged in `docs/prd/stripe-questions.md`.
+
+| Open question | Escalation task |
+| --- | --- |
+| Account-creation parameters (`type: 'standard'` vs controller properties) | P4-ORC-1 |
+| Connect webhook event list (onboarding, deauthorization) | P4-ORC-1 |
+| Sandbox and Stripe CLI setup for dev and staging | P4-ORC-1, P0-ORC-2 |
+| Checkout (hosted) vs Payment Element | P5-ORC-1 |
+| Application fee amount and model | P5-ORC-1 |
+| Whether the application fee is refunded on refunds | P5-ORC-1 |
+| Payment webhook event list (paid, expired, refunded, disputed) | P5-ORC-1 |
+| Dispute handling and organizer notification | P5-ORC-1 |
+| Live cutover: live keys and the live webhook endpoint | P5-ORC-3 |
+
+### Non-goals for v1
+
+- A native app.
+- OAuth login.
+- boardpost as merchant of record.
+- Discount codes, waitlists, team registration, and series passes.
+- Stripe Tax.
+- Making the monthly themes live on the board before Phase T.
 
 ## Phased reversal of the "Decisions already made"
 
@@ -93,7 +114,7 @@ Each old decision is reversed only in the phase that changes it. That phase's PR
 ### Open items this ADR does not settle
 
 - The Worker name and the custom domain for staging and production (P0-ORC-2, P0-API-2).
-- Every Stripe parameter listed under "Stripe scope of this ADR".
+- Every Stripe question listed under "Stripe scope of this ADR" (open, escalated to the product owner).
 
 ## Alternatives rejected
 
