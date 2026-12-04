@@ -6,6 +6,22 @@ Format: **D-<n> (date): title.** Decision, who made it, consequences, and linked
 
 ---
 
+## D-4 (2026-12-04): Unicode normalization and near-duplicate hints
+
+**Status:** decided by bp-pm with the team lead, for Phase 1 (P1-API-1 and P1-API-4; `public/lib/duplicates.js`). bp-api owns the implementation.
+
+**Problem:** `findDuplicates` is exact match after trim, whitespace, and lowercase. That misses:
+- the same name with accents encoded differently (NFC vs NFD);
+- near variants such as "Cascade Gravel-Grinder 2027" vs "Cascade Gravel Grinder" on the same date and registration site.
+
+This affects human submissions today, and the bots' auto-post safety (bots-qa finding G1).
+
+**Decision:**
+1. Duplicate keys apply Unicode **NFKC** normalization (plus the existing trim, whitespace, and lowercase) before comparing. An NFC/NFD pair is then an **exact** match and returns 409, as today's rules intend.
+2. Add a **near-match signal** (`match: "near"`): for example, the same `eventDate` plus a punctuation-, year-, and stopword-insensitive name match, or the same registration host with a similar name. bp-api proposes the exact rule in P1-API-1, and bp-qa writes the fixtures.
+3. A near match is **never a 409**. It is a "possible duplicate" hint shown to human reviewers (Phase 2 queue) and returned in moderation `duplicates[]`. The bots treat any near match as a failed or unknown check, so the event goes to human review, never auto-post.
+4. One implementation in `public/lib`, shared by the browser, the Worker, the bots, and the tests. No copies.
+
 ## D-3 (2026-12-04): Moderation API requirements for bot auto-post (P1-API-1, P1-API-6)
 
 **Status:** agreed between `bp-pm` and `bots-lead` (bots mirror: `boardpost-agents` `docs/auto-post-architecture.md`, branch `bots/auto-post-spec`). `bp-api` owns the contract shape and writes it into P1-API-1. `bots-lead` and `bp-qa` review the OpenAPI draft. Items 10 and 11 add scope beyond the plan and need product-owner confirmation.
@@ -21,11 +37,16 @@ These are two different switches. Auto-post happens only if both allow it. `AUTO
    - every event field, including `description`, `moreInfoUrl`, and `board`
    - `submitted_at`, `updated_at`, and an integer `revision` that increments on every edit
    - any earlier flag payload
-   - server-computed `duplicates: [{id, status, match: "name"|"url"}]` from `public/lib/duplicates.js`, over published **and** pending rows
+   - server-computed `duplicates: [{id, status, match: "name"|"url"|"near"}]` (`near` is a hint only; see D-4) from `public/lib/duplicates.js`, over published **and** pending rows
 
    `flagged=0` excludes rows the bot already flagged, so items do not loop.
 3. **Check results** use the enum `pass | fail | unknown`.
-4. **`POST /api/moderation/:id/publish`**: body `{actor: {version}, decision: "auto_post", criteria_version, reasons: [{code, result, detail}], evidence, expected_revision}`. The server refuses with 422 unless every check is `pass`.
+4. **`POST /api/moderation/:id/publish`**: body `{actor: {version}, decision: "auto_post", criteria_version, reasons: [{code, result, detail}], evidence, expected_revision}`. **Exact-set rule:** the Worker holds a registry of required check codes per `criteria_version`, copied from the bots repo's criteria. bots-lead signs off every change, and a new version means a new entry. Publish returns 422 unless:
+   - `criteria_version` is in the registry, **and**
+   - the set of `reasons[].code` equals that version's set exactly (none missing, duplicated, or extra), **and**
+   - every `result` is `pass`.
+
+   An empty list or an unknown version returns 422. The refusal reason is logged in `moderation_log`. The bots apply the same `allChecksPass(checks, version)` rule in `decide()` and again just before publish. **The code list is pending `apc-2`** (bots-qa found gaps in apc-1); the registry is filled when apc-2 settles.
 5. **`POST /api/moderation/:id/reject`**: body `{actor: {version}, reason_codes: (spam|not_cycling|profanity|inappropriate)[], public_summary, reasons, evidence, criteria_version, expected_revision}`. The bot never auto-rejects for invalid input or a duplicate; those go to human review.
 6. **`POST /api/moderation/:id/flag`** (new, no status change): body `{actor: {version}, decision: "human_review" | "would_auto_post", criteria_version, expected_revision, payload}`. `payload` holds the failing checks, the model's assessment, page evidence, and suggested field fixes. The Phase 2 admin queue shows it.
 7. **Server rules for every mutation:**
@@ -51,7 +72,7 @@ These are two different switches. Auto-post happens only if both allow it. `AUTO
 12. **Until P1-API-6 exists:** the bots run behind a queue adapter (GitHub-issue backend plus an in-repo fake of this contract). On the issue flow, auto-post is **dry run only**. Real auto-post needs P1-API-6, `BOT_PUBLISH_ENABLED=true`, bot `AUTO_POST_MODE=on`, and product-owner sign-off on `docs/auto-post-criteria.md`.
 
 13. **Contract-test requirements** (from bp-qa's review, for the P1-API-1 OpenAPI, so the tests are deterministic):
-    - Each `criteria_version` declares its list of required checks. Publish returns 422 if any required check is missing or not `pass`; an empty or partial `reasons` array never passes. An unknown `criteria_version` returns 422.
+    - Exact-set rule (item 4). Server negative tests: an empty list, one code missing, a duplicate code, an unknown code, and an unknown version each return 422 with its own `error.code`.
     - Every 4xx body carries a machine-readable `error.code` (e.g. `checks_incomplete`, `invalid_submission`, `duplicate`, `not_pending`, `revision_mismatch`), because 409 and 422 each have several causes.
     - The order of checks is fixed: auth 401/403 → kill switch 403 → idempotency replay → 412 revision → 409 state → 422/409 validation. A replay of a known key returns the original response even if the row has since changed. The same key with a different body returns 422 `idempotency_key_reused`.
     - A missing `expected_revision` returns 428.
