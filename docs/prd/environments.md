@@ -34,3 +34,9 @@ See the studio list in `jobs/boardpost/notes/secrets-needed.md`. Each name is se
 | `STRIPE_SECRET_KEY` | Phase 4 | dev Sandbox | staging Sandbox | live (P5-ORC-3) |
 | `STRIPE_WEBHOOK_SECRET` | Phase 4 | dev Sandbox / CLI | staging Sandbox | live (P5-ORC-3) |
 | `CLOUDFLARE_API_TOKEN` (GitHub Actions secret, not a Worker secret) | Phase 0 (P0-API-2) | n/a | CI | CI |
+
+## Non-secret vars the product owner controls
+
+| Var | Default | Meaning |
+| --- | --- | --- |
+| `BOT_PUBLISH_ENABLED` | `false` in every env | Core kill switch: while false, a bot-identity publish returns 403 (decisions.md D-3). Separate from the bots' own `AUTO_POST_MODE`. |

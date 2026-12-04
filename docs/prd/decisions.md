@@ -8,24 +8,50 @@ Format: **D-<n> (date): title.** Decision, who made it, consequences, and linked
 
 ## D-3 (2026-12-04): Moderation API requirements for bot auto-post (P1-API-1, P1-API-6)
 
-**Status:** agreed between `bp-pm` and `bots-lead`. `bp-api` owns the contract shape and writes it into P1-API-1. `bots-lead` and `bp-qa` review the OpenAPI draft. Items 7 and 8 add scope beyond the plan and need product-owner confirmation.
+**Status:** agreed between `bp-pm` and `bots-lead` (bots mirror: `boardpost-agents` `docs/auto-post-architecture.md`, branch `bots/auto-post-spec`). `bp-api` owns the contract shape and writes it into P1-API-1. `bots-lead` and `bp-qa` review the OpenAPI draft. Items 10 and 11 add scope beyond the plan and need product-owner confirmation.
 
-1. **`GET /api/moderation/pending?board=&reviewed=0&limit=&cursor=`**: paged, oldest first. Each row has every event field (including `description`, `moreInfoUrl`, and `board`), `submitted_at`, `updated_at`, an integer `revision` that increments on every edit, any earlier bot findings, and server-computed `duplicates: [{id, status, match: "name"|"url"}]`. The duplicates come from `public/lib/duplicates.js` over published **and** pending rows. The bot never reimplements this.
-2. **`POST /api/moderation/:id/publish`** and **`/reject`**: body `{outcome, reasons: [{code, detail}], criteria_version, evidence, expected_revision}`, header `Idempotency-Key`. Reject `reason_code` is one of `spam | not_cycling | invalid | duplicate`. The server:
-   - re-runs `submissionIssues` and `findDuplicates` before publishing (422 / 409; the row stays pending);
-   - returns 412 when `revision != expected_revision`;
-   - replays the original response for a repeated `Idempotency-Key`;
-   - allows only `pending → published` and `pending → rejected` (otherwise 409);
-   - refuses publish (422) unless every recorded check passed.
-3. **`POST /api/moderation/:id/review`** (new): the human-review path. It records `bot_outcome` (`human_review` or `would_auto_post` in dry run), `bot_reasons_json`, `bot_evidence_json`, `criteria_version`, and `reviewed_at`, with no status change. `reviewed=0` then excludes the row, so items do not loop. The Phase 2 admin queue shows these findings.
-4. **Identity:** the actor is derived from the token server-side (`bot:boardpost-review`) and never taken from the body. New column `events.published_by` (`bot:boardpost-review` | `user:<id>` | `import`), so auto-posts can be filtered.
-5. **Audit:** a `moderation_log` table in the Phase 1 migration, which P2-API-1 folds into `audit_log`. Columns: id, event_id, actor, action, outcome, reasons_json, criteria_version, idempotency_key, `lib_sha` (the boardpost `public/lib` commit the bot evaluated with), result status, request_id, created_at. Refused calls are logged too.
-6. **Core kill switch:** Worker var `BOT_PUBLISH_ENABLED`, default `false` in every env. While it is false, a publish by a bot identity returns 403, even with a valid token. This is independent of the bot-side flag, and only the product owner changes it.
-7. **Token scopes:** `MODERATION_TOKEN` (bot: read, review, reject, publish), plus a separate `MODERATION_ADMIN_TOKEN` held by the product owner for item 8. Per-token rate limit. *Needs product-owner confirmation.*
-8. **Unpublish:** `POST /api/moderation/:id/unpublish` (`published → cancelled`, admin token only, logged), so a bad auto-post can be reverted with no git commit before Phase 2's admin UI exists. *Needs product-owner confirmation.*
-9. **Until P1-API-6 exists:** the bots run behind a queue adapter (GitHub-issue backend plus an in-repo fake of this contract). On the issue flow, auto-post is **dry run only**. Real auto-post arrives only with P1-API-6, `BOT_PUBLISH_ENABLED=true`, and product-owner sign-off on `docs/auto-post-criteria.md`.
+**Canonical names (use these everywhere):**
+- `BOT_PUBLISH_ENABLED`: the **boardpost Worker** var, the core kill switch.
+- `AUTO_POST_MODE`: the **bot-side** setting (off / dry run / on), owned by `bots-lead`.
 
-Open, bot side (tracked by `bots-lead`): hosted egress for registration-page fetches. Without it, every URL-based criterion fails, so nothing auto-posts in production.
+These are two different switches. Auto-post happens only if both allow it. `AUTO_POST_ENABLED` is retired as a name.
+
+1. **Identity:** the actor is derived from the token server-side (`bot:boardpost-review`). The body sends only `actor.version`. The server ignores any type or id claim in the body. New column `events.published_by` (`bot:boardpost-review` | `user:<id>` | `import`).
+2. **`GET /api/moderation/pending?board=&flagged=0&limit=&cursor=`**: paged, oldest first, polled about every 15 min (no push in v1). Each row has:
+   - every event field, including `description`, `moreInfoUrl`, and `board`
+   - `submitted_at`, `updated_at`, and an integer `revision` that increments on every edit
+   - any earlier flag payload
+   - server-computed `duplicates: [{id, status, match: "name"|"url"}]` from `public/lib/duplicates.js`, over published **and** pending rows
+
+   `flagged=0` excludes rows the bot already flagged, so items do not loop.
+3. **Check results** use the enum `pass | fail | unknown`.
+4. **`POST /api/moderation/:id/publish`**: body `{actor: {version}, decision: "auto_post", criteria_version, reasons: [{check, result, detail}], evidence, expected_revision}`. The server refuses with 422 unless every check is `pass`.
+5. **`POST /api/moderation/:id/reject`**: body `{actor: {version}, reason_codes: (spam|not_cycling|profanity|inappropriate)[], public_summary, reasons, evidence, criteria_version, expected_revision}`. The bot never auto-rejects for invalid input or a duplicate; those go to human review.
+6. **`POST /api/moderation/:id/flag`** (new, no status change): body `{actor: {version}, decision: "human_review" | "would_auto_post", criteria_version, expected_revision, payload}`. `payload` holds the failing checks, the model's assessment, page evidence, and suggested field fixes. The Phase 2 admin queue shows it.
+7. **Server rules for every mutation:**
+   - Header `Idempotency-Key`. A repeated key replays the original response.
+   - 412 if `revision != expected_revision` (the row was edited since the bot loaded it).
+   - Only `pending → published | rejected`, and only `pending` rows can be flagged. A new key on a non-pending row returns 409 with the current state.
+   - Publish re-runs `submissionIssues` and `findDuplicates`: 422 / 409, and the row stays pending.
+8. **Core kill switch `BOT_PUBLISH_ENABLED`**: a Worker var, default `false` in every env. While it is false, a publish by a bot identity returns 403, even with a valid token. Only the product owner changes it.
+9. **Audit:** a `moderation_log` table in the Phase 1 migration, which P2-API-1 folds into `audit_log`. Columns:
+   - id, event_id, actor, actor_version, action, decision
+   - reason_codes / reasons_json, criteria_version
+   - idempotency_key, revision, `lib_sha` (the boardpost `public/lib` commit the bot evaluated with)
+   - result_status, request_id, created_at
+
+   Refused calls are logged too.
+10. **Token scopes and rate limit:**
+    - `MODERATION_TOKEN` (bot: read, flag, reject, publish)
+    - `MODERATION_ADMIN_TOKEN`, held by the product owner, for item 11
+    - a per-token rate limit
+
+    *Needs product-owner confirmation.*
+11. **Admin unpublish:** `POST /api/moderation/:id/unpublish` (`published → cancelled`, admin token only, logged), so a bad auto-post can be reverted with no git commit before Phase 2's admin UI exists. *Needs product-owner confirmation.*
+12. **Until P1-API-6 exists:** the bots run behind a queue adapter (GitHub-issue backend plus an in-repo fake of this contract). On the issue flow, auto-post is **dry run only**. Real auto-post needs P1-API-6, `BOT_PUBLISH_ENABLED=true`, bot `AUTO_POST_MODE=on`, and product-owner sign-off on `docs/auto-post-criteria.md`.
+
+**Not stored:** submitter IP or IP hash. The bots don't need it. Storing it would be a separate privacy decision for the product owner.
+**Open, bot side:** hosted egress for organizer-page fetches (product-owner checklist D8). Without it, every URL-based criterion fails, so nothing auto-posts in production.
 
 ## D-2 (2026-12-04): Branch reconciliation order
 
