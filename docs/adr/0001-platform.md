@@ -86,7 +86,7 @@ Each old decision is reversed only in the phase that changes it. That phase's PR
 | No SQLite, Postgres, or other database. The event store is JSON in git. | Phase 1 | P1-API-1 to P1-API-5 | D1 is the event store. Year files become an export (nightly R2 backup) and are no longer the source. |
 | An event is public only after it is merged into `public/data/events/YYYY.json`. | Phase 1 | P1-API-3, P1-API-4 | An event is public when its D1 row is `status = 'published'`. |
 | The review queue is GitHub issues labeled `submission`, not an in-app admin screen. | Phase 1 (issues end), Phase 2 (in-app admin) | P1-API-6, P1-ORC-1, P2-API-3, P2-FE-2 | Phase 1: submissions are `pending` rows, the Worker stops opening issues, and the bots moderate through the service-token moderation API. Phase 2: admins moderate in an in-app queue, with every mutation written to `audit_log`. |
-| No local passwords, sessions, Google/GitHub/Apple/Strava login, roles, or per-user submission quotas. | Phase 2 | P2-API-1 to P2-API-3 | Magic-link login, D1 sessions, and server-side roles. Still no passwords and no OAuth in v1. Rate limits are per endpoint (login, submission, checkout). Per-user quotas are not planned. |
+| No local passwords, sessions, Google/GitHub/Apple/Strava login, roles, or per-user submission quotas. | Phase 2 | P2-API-1 to P2-API-3 | Magic-link login, D1 sessions, and server-side roles. Still no passwords and no OAuth in v1. Rate limits are per endpoint (login, submission, checkout). The plan adds no per-user quotas. |
 | The visitor never sees GitHub. The Worker response is `{ "ok": true }` with no issue URL. | Not reversed | — | The "never sees GitHub" rule holds. The Phase 1 contract (P1-API-1) defines the submission response shape. |
 | Asset URLs stay relative. | Not reversed | — | Still holds on the Worker origin and the custom domain. |
 | Validation and duplicate detection live in `public/lib`. | Not reversed | — | Still holds, and extends to new shared rules (`organizer-status.js`, `validate-registration.js`, `theme-for-date.js`). |
@@ -95,7 +95,7 @@ Each old decision is reversed only in the phase that changes it. That phase's PR
 
 ### Positive
 
-- One origin for the site and the API. Same-origin requests from the board need no CORS. `ALLOWED_ORIGINS` remains only for the transition period.
+- One origin for the site and the API. Once P0-API-1's router ships, the forms post to the relative `api/submissions` instead of the hard-coded production `workers.dev` URL (QA-P0-03; bp-fe changes `SUBMISSION_URL`). `ALLOWED_ORIGINS` then lists each env's own origin, because browsers send `Origin` on same-origin POSTs too, plus the legacy origins during cutover.
 - Atomic writes in D1 make capacity holds, idempotent webhooks, and the pending-duplicate check possible (P1-API-4 closes today's gap).
 - Server-rendered `/e/:slug` pages carry real OG tags and structured data for sharing and search.
 - One vendor and one deployable unit (`wrangler.jsonc`) for hosting, data, storage, cron, and rate limiting.
@@ -127,7 +127,7 @@ Each old decision is reversed only in the phase that changes it. That phase's PR
 
 ### Payments
 
-- **boardpost as merchant of record** (destination charges or separate charges and transfers). boardpost would then own refunds, disputes, and payment liability. The plan lists this as a v1 non-goal.
+- **boardpost as merchant of record.** boardpost would then own refunds, disputes, and payment liability. The plan lists this as a v1 non-goal. The ADR does not describe how Stripe charge types assign merchant of record; that is a question for the product owner (P5-ORC-1).
 - **Express or Custom connected accounts.** The product owner chose Standard accounts with hosted onboarding. Any further account parameters go through P4-ORC-1.
 - **Stripe test mode.** It is deprecated. Sandboxes give separate dev and staging environments.
 

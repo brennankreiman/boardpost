@@ -20,7 +20,7 @@ boardpost is moving to a Cloudflare Worker + D1 platform under the boardpost Pla
 Do not reintroduce or reverse these unless the task says to. Each one marked *Planned reversal* still holds until the named phase lands.
 
 - No local passwords, sessions, Google/GitHub/Apple/Strava login, roles, or per-user submission quotas.
-  *Planned reversal: Phase 2 (P2-API-1 to P2-API-3) adds magic-link login, D1 sessions, and roles. Passwords and OAuth stay out of v1, and per-user quotas are not planned.*
+  *Planned reversal: Phase 2 (P2-API-1 to P2-API-3) adds magic-link login, D1 sessions, and roles. Passwords and OAuth stay out of v1, and the plan adds no per-user quotas.*
 - No SQLite, Postgres, or other database. The event store is JSON in git.
   *Planned reversal: Phase 1 (P1-API-1 to P1-API-5) makes D1 the event store. Year files become an export.*
 - The review queue is GitHub issues labeled `submission`, not an in-app admin screen.
