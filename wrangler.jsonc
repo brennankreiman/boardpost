@@ -67,8 +67,11 @@
         // Browsers send Origin on same-origin POSTs too, so each env lists its own origin.
         "ALLOWED_ORIGINS": "https://boardpost-staging.brennankreiman.workers.dev"
       },
-      // No secrets.required: under D20(b) staging has no GITHUB_TOKEN and submissions return
-      // 503 until Phase 1. If D20 = (a), add "secrets": { "required": ["GITHUB_TOKEN"] } back.
+      // GITHUB_TOKEN is optional on staging: under D20(b) it is unset and submissions return 503
+      // until Phase 1; under D20(a) the PO sets it and submissions open issues in the staging repo.
+      "secrets": {
+        "required": []
+      },
       // "routes": [{ "pattern": "<staging host from P0-ORC-2>", "custom_domain": true }]
     },
     "production": {
