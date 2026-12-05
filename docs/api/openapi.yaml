@@ -13,6 +13,10 @@ info:
     (`board: "local"`, `city`, `region`, local categories). They are accepted only after those
     branches merge into the default branch.
 
+    Text rules: the validators trim every string before checking it. A whitespace-only value counts
+    as missing, and `minLength`/`maxLength` below apply to the trimmed value. Unknown body properties
+    are accepted and ignored: only the documented fields are copied into the record.
+
     Validation rules are defined once in `public/lib` (`validate-submission.js`,
     `validate-local-submission.js`, `event-detail.js`, `duplicates.js`). The limits below mirror
     them for reviewers. If they disagree, the code in `public/lib` is the source of truth.
@@ -59,7 +63,7 @@ paths:
               description: |
                 `board: "local"` selects `LocalEventSubmission` (lands with P0-ORC-1). Any other
                 value, or no value, selects `EventSubmission`.
-              anyOf:
+              oneOf:
                 - $ref: "#/components/schemas/EventSubmission"
                 - $ref: "#/components/schemas/LocalEventSubmission"
       responses:
@@ -96,20 +100,49 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   /api/{unknown}:
+    description: |
+      Any `/api` path other than `/api/submissions` (including bare `/api`), for every method. The
+      Worker runs first for `/api` and `/api/*`, so static assets and the HTML 404 page never answer here.
     parameters:
       - name: unknown
         in: path
         required: true
         schema: { type: string }
     get:
-      summary: Any other /api path
-      description: The Worker owns `/api/*`, so the static assets never answer these paths.
+      summary: Unknown API route (GET)
       responses:
-        "404":
-          description: Unknown API route.
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "404": { $ref: "#/components/responses/NotFound" }
+    head:
+      summary: Unknown API route (HEAD)
+      responses:
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      summary: Unknown API route (POST)
+      responses:
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      summary: Unknown API route (PUT)
+      responses:
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      summary: Unknown API route (PATCH)
+      responses:
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      summary: Unknown API route (DELETE)
+      responses:
+        "404": { $ref: "#/components/responses/NotFound" }
+    options:
+      summary: Unknown API route (OPTIONS)
+      responses:
+        "404": { $ref: "#/components/responses/NotFound" }
 
 components:
+  responses:
+    NotFound:
+      description: Unknown API route.
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
   parameters:
     Origin:
       name: Origin
@@ -155,6 +188,7 @@ components:
           properties:
             board:
               type: string
+              not: { const: local }
               description: Optional. Any value other than `"local"` (or no value) means the main board.
             name: { type: string, minLength: 1, maxLength: 120 }
             eventDate: { $ref: "#/components/schemas/IsoDate" }

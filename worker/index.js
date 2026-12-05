@@ -1,11 +1,14 @@
 import { findDuplicates } from "../public/lib/duplicates.js";
 import { submissionIssues, submissionRecord } from "../public/lib/validate-submission.js";
+import { routeRequest } from "./router.js";
 
 const MAX_BODY_BYTES = 8000;
 
 export default {
   async fetch(request, env) {
-    return handleRequest(request, env);
+    // With no ASSETS binding (the legacy top-level Worker), routeRequest sends every request to
+    // handleRequest except unknown /api/* paths, which get a JSON 404.
+    return routeRequest(request, env, { submissions: (req, workerEnv) => handleRequest(req, workerEnv) });
   },
 };
 

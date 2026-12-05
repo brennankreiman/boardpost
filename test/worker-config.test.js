@@ -3,33 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseJsonc } from "./helpers/jsonc.js";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-
-/** Strip // and /* *\/ comments outside strings, then trailing commas, so JSON.parse can read JSONC. */
-function parseJsonc(text) {
-  let out = "";
-  let inString = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (inString) {
-      out += c;
-      if (c === "\\") out += text[++i];
-      else if (c === '"') inString = false;
-    } else if (c === '"') {
-      inString = true;
-      out += c;
-    } else if (c === "/" && text[i + 1] === "/") {
-      while (i < text.length && text[i] !== "\n") i++;
-      out += "\n";
-    } else if (c === "/" && text[i + 1] === "*") {
-      i = text.indexOf("*/", i + 2) + 1;
-    } else {
-      out += c;
-    }
-  }
-  return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
-}
 
 function listFiles(dir) {
   return readdirSync(dir).flatMap((name) => {
@@ -67,6 +43,14 @@ describe("wrangler.jsonc static assets", () => {
     it(`${name}: runs the Worker first for /api/* so assets never shadow the API`, () => {
       assert.ok(Array.isArray(env.assets.run_worker_first));
       assert.ok(env.assets.run_worker_first.includes("/api/*"));
+    });
+
+    it(`${name}: serves public/404.html for asset misses outside /api`, () => {
+      assert.equal(env.assets.not_found_handling, "404-page");
+    });
+
+    it(`${name}: runs the Worker for bare /api too, so it gets the JSON 404`, () => {
+      assert.ok(env.assets.run_worker_first.includes("/api"));
     });
 
     it(`${name}: never reuses the legacy Worker name`, () => {

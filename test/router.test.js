@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { routeRequest } from "../worker/router.js";
+import worker from "../worker/index.js";
 
 function fakeAssets() {
   const calls = [];
@@ -72,5 +73,37 @@ describe("routeRequest", () => {
       { method: "POST", path: "/" },
       { method: "OPTIONS", path: "/submit" },
     ]);
+  });
+});
+
+describe("worker default export", () => {
+  it("routes through routeRequest: unknown /api paths 404, other misses reach ASSETS", async () => {
+    const env = { ASSETS: fakeAssets() };
+    const api = await worker.fetch(new Request(`${host}/api/events`), env);
+    assert.equal(api.status, 404);
+    assert.deepEqual(await api.json(), { error: "Not found" });
+
+    const page = await worker.fetch(new Request(`${host}/missing.html`), env);
+    assert.equal(await page.text(), "asset");
+    assert.deepEqual(env.ASSETS.calls, ["/missing.html"]);
+  });
+
+  it("sends /api/submissions to the real submission handler", async () => {
+    const env = { ASSETS: fakeAssets(), ALLOWED_ORIGINS: "https://board.example", GITHUB_TOKEN: "" };
+    const res = await worker.fetch(
+      new Request(`${host}/api/submissions`, { method: "OPTIONS", headers: { Origin: "https://board.example" } }),
+      env
+    );
+    assert.equal(res.status, 204);
+    assert.equal(res.headers.get("Access-Control-Allow-Origin"), "https://board.example");
+    assert.deepEqual(env.ASSETS.calls, []);
+  });
+
+  it("keeps the legacy Worker answering at any path when there is no ASSETS binding", async () => {
+    const res = await worker.fetch(
+      new Request(`${host}/`, { method: "OPTIONS", headers: { Origin: "https://board.example" } }),
+      { ALLOWED_ORIGINS: "https://board.example" }
+    );
+    assert.equal(res.status, 204);
   });
 });
