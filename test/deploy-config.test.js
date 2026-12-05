@@ -3,33 +3,9 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { parseJsonc } from "./helpers/jsonc.js";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-
-/** Strip // and /* *\/ comments outside strings, then trailing commas, so JSON.parse can read JSONC. */
-function parseJsonc(text) {
-  let out = "";
-  let inString = false;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (inString) {
-      out += c;
-      if (c === "\\") out += text[++i];
-      else if (c === '"') inString = false;
-    } else if (c === '"') {
-      inString = true;
-      out += c;
-    } else if (c === "/" && text[i + 1] === "/") {
-      while (i < text.length && text[i] !== "\n") i++;
-      out += "\n";
-    } else if (c === "/" && text[i + 1] === "*") {
-      i = text.indexOf("*/", i + 2) + 1;
-    } else {
-      out += c;
-    }
-  }
-  return JSON.parse(out.replace(/,(\s*[}\]])/g, "$1"));
-}
 
 const config = parseJsonc(readFileSync(path.join(root, "wrangler.jsonc"), "utf8"));
 const workflow = readFileSync(path.join(root, ".github", "workflows", "deploy.yml"), "utf8");
@@ -43,13 +19,17 @@ describe("wrangler.jsonc environments", () => {
       for (const key of ["GITHUB_OWNER", "GITHUB_REPO", "ALLOWED_ORIGINS"]) {
         assert.ok(String(env.vars?.[key] ?? "").trim(), `${name}.vars.${key}`);
       }
-      assert.ok(env.secrets?.required?.includes("GITHUB_TOKEN"));
       assert.equal(env.assets?.directory, "./public", "serves the site");
       for (const origin of env.vars.ALLOWED_ORIGINS.split(",")) {
         assert.match(origin.trim(), /^https:\/\/[^/]+$/, "https origins only, no localhost, no path");
       }
     });
   }
+
+  it("production requires GITHUB_TOKEN; staging does not under D20(b)", () => {
+    assert.ok(config.env.production.secrets?.required?.includes("GITHUB_TOKEN"));
+    assert.equal(config.env.staging.secrets?.required?.includes("GITHUB_TOKEN") ?? false, false);
+  });
 
   it("staging never opens issues in the production repo the review bots watch", () => {
     const staging = config.env.staging.vars;

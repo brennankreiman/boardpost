@@ -54,9 +54,9 @@
       "assets": {
         "directory": "./public",
         "binding": "ASSETS",
-        "run_worker_first": ["/api/*"],
+        "run_worker_first": ["/api", "/api/*"],
         "html_handling": "auto-trailing-slash",
-        "not_found_handling": "none"
+        "not_found_handling": "404-page"
       },
       "vars": {
         "GITHUB_OWNER": "brennankreiman",
@@ -67,9 +67,8 @@
         // Browsers send Origin on same-origin POSTs too, so each env lists its own origin.
         "ALLOWED_ORIGINS": "https://boardpost-staging.brennankreiman.workers.dev"
       },
-      "secrets": {
-        "required": ["GITHUB_TOKEN"]
-      }
+      // No secrets.required: under D20(b) staging has no GITHUB_TOKEN and submissions return
+      // 503 until Phase 1. If D20 = (a), add "secrets": { "required": ["GITHUB_TOKEN"] } back.
       // "routes": [{ "pattern": "<staging host from P0-ORC-2>", "custom_domain": true }]
     },
     "production": {
@@ -78,9 +77,9 @@
       "assets": {
         "directory": "./public",
         "binding": "ASSETS",
-        "run_worker_first": ["/api/*"],
+        "run_worker_first": ["/api", "/api/*"],
         "html_handling": "auto-trailing-slash",
-        "not_found_handling": "none"
+        "not_found_handling": "404-page"
       },
       "vars": {
         "GITHUB_OWNER": "brennankreiman",
