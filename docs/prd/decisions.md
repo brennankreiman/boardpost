@@ -6,6 +6,13 @@ Format: **D-<n> (date): title.** Decision, who made it, consequences, and linked
 
 ---
 
+## D-5 (2026-12-04): Phase 1 board parity details for `GET /api/events`
+
+**Decided by:** bp-pm, from the plan's Phase 1 goal ("the board behaves the same"). Raised by bp-fe.
+
+1. **`to` without `from`:** no lower bound, so past events up to `to` are included. That is what `filterEvents` does today. The client still sends `from=<local today>` only when neither bound is set.
+2. **Same-day order:** the server sorts by `event_date`, then `name`, then `id`. Today's same-day order is just year-file order. P1-QA-3 compares the order by date and treats events on the same day as an unordered set.
+
 ## D-4 (2026-12-04): Unicode normalization and near-duplicate hints
 
 **Status:** decided by bp-pm with the team lead, for Phase 1 (P1-API-1 and P1-API-4; `public/lib/duplicates.js`). bp-api owns the implementation.
