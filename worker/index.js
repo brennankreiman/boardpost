@@ -7,7 +7,7 @@ const MAX_BODY_BYTES = 8000;
 export default {
   async fetch(request, env) {
     // With no ASSETS binding (the legacy top-level Worker), routeRequest sends every request to
-    // handleRequest except unknown /api/* paths, which get a JSON 404.
+    // handleRequest, exactly as before.
     return routeRequest(request, env, { submissions: (req, workerEnv) => handleRequest(req, workerEnv) });
   },
 };
