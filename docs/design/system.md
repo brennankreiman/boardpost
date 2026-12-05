@@ -520,7 +520,7 @@ Decided 2026-12-04 to settle QA-P0-04 (`docs/qa/phase-0.md` §7). Both boards im
 | Focus on close | Back to the opener, found by event id after re-render. If it's no longer rendered, `#result-count`. See the P0-FE-2 change list, item B. | not handled | not handled |
 | Viewport crosses 768px with a detail open | The detail **stays open** and changes treatment (dialog to expanded row, or back). The URL is unchanged. Nothing is announced. | dialog closes and `?event=` is cleared (QA-P0-02) | same bug |
 | Deep link to an unknown id | No detail. Drop `event` with `replaceState` and show the "isn't on the board" notice (`docs/design/phase-1/board-states.md` §3.7; until Phase 1, drop it silently). | keeps `?event=` | drops it silently |
-| Deep link to an event that is loaded but hidden by the current filters | Open it in the **dialog at any width**, because there is no row to expand. Closing returns focus to `#result-count`. | dialog on desktop, nothing on narrow screens | nothing |
+| Deep link to an event that is loaded but hidden by the current filters | Open it in the **dialog at any width**, because there is no row to expand. Closing returns focus to `#result-count`. | dialog on desktop, nothing on narrow screens | same as main (`applyDetail` looks up `loadedEvents` without a visibility check) |
 
 **Implementation note for QA-P0-02.** `HTMLDialogElement.close()` fires `close` asynchronously, so a flag set before the call and cleared right after it has already reset when the handler runs. Use a one-shot flag that the handler itself consumes:
 
