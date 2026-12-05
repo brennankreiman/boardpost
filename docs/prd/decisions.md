@@ -46,7 +46,7 @@ These are two different switches. Auto-post happens only if both allow it. `AUTO
    - the set of `reasons[].code` equals that version's set exactly (none missing, duplicated, or extra), **and**
    - every `result` is `pass`.
 
-   An empty list or an unknown version returns 422. The refusal reason is logged in `moderation_log`. The bots apply the same `allChecksPass(checks, version)` rule in `decide()` and again just before publish. **The code list is pending the revision of `apc-1`** (bots-qa found gaps; apc-1 is being revised in place and is still unsigned). The registry is filled when the revised apc-1 settles.
+   An empty list or an unknown version returns 422. The refusal reason is logged in `moderation_log`. The bots apply the same `allChecksPass(checks, version)` rule in `decide()` and again just before publish. **Code list:** the draft for apc-1 rev 2 (boardpost-agents `24fb539`) is `AP-01` … `AP-22` (22 codes). It is frozen into the registry only after the product owner signs off on the criteria (checklist D24), and bots-lead confirms it then.
 5. **`POST /api/moderation/:id/reject`**: body `{actor: {version}, reason_codes: (spam|not_cycling|profanity|inappropriate)[], public_summary, reasons, evidence, criteria_version, expected_revision}`. The bot never auto-rejects for invalid input or a duplicate; those go to human review.
 6. **`POST /api/moderation/:id/flag`** (new, no status change): body `{actor: {version}, decision: "human_review" | "would_auto_post", criteria_version, expected_revision, payload}`. `payload` holds the failing checks, the model's assessment, page evidence, and suggested field fixes. The Phase 2 admin queue shows it.
 7. **Server rules for every mutation:**
@@ -69,6 +69,9 @@ These are two different switches. Auto-post happens only if both allow it. `AUTO
 
     *Needs product-owner confirmation.*
 11. **Admin unpublish:** `POST /api/moderation/:id/unpublish` (`published → cancelled`, admin token only, logged), so a bad auto-post can be reverted with no git commit before Phase 2's admin UI exists. *Needs product-owner confirmation.*
+14. **Daily publish ceiling (backs criteria AP-16):** the per-token limit for `publish` is a hard daily ceiling per bot identity, initially **5 per UTC day** for `bot:boardpost-review`. Over the ceiling, publish returns 429 `daily_publish_cap` and the attempt is logged. The bots also reserve slots on their side; this is the server backstop. Only the product owner changes the number.
+15. **Near-duplicate inputs (criteria AP-18):** the bots also read published same-date events through the public `GET /api/events?from=&to=` (P1-API-3). That endpoint treats `from` and `to` as **inclusive** dates, and `GET /api/moderation/pending` can always be paged through to the **full** pending set (no hard cap below it).
+
 12. **Until P1-API-6 exists:** the bots run behind a queue adapter (GitHub-issue backend plus an in-repo fake of this contract). On the issue flow, auto-post is **dry run only**. Real auto-post needs P1-API-6, `BOT_PUBLISH_ENABLED=true`, bot `AUTO_POST_MODE=on`, and product-owner sign-off on `docs/auto-post-criteria.md`.
 
 13. **Contract-test requirements** (from bp-qa's review, for the P1-API-1 OpenAPI, so the tests are deterministic):
