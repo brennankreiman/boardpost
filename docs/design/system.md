@@ -17,7 +17,7 @@ Nothing from the pending branches is merged into this branch. This doc describes
 
 Docs only: this task changes no CSS. The token names, the `:root` block (section 8), and the fixes (section 9) are the contract that later FE tasks and PT-ENG-1 apply.
 
-Contrast ratios were computed with the WCAG 2.1 relative luminance formula. Translucent backgrounds were composited over the page color that sits under them, and the result was measured. The worst case is the darkest gradient stop, `#c5d8b8`. The `.grain` overlay (multiply, 35% opacity) darkens the page by a small amount that was not measured. QA should sample real pixels for the pairs marked **marginal**.
+Contrast ratios were computed with the WCAG 2.1 relative luminance formula. Translucent backgrounds were composited over the page color that sits under them, and the result was measured. The worst case is the darkest gradient stop, `#c5d8b8`. `bp-qa` then sampled real rendered pixels (grain included); those results are in 1.3 under "Measured on real pixels" and override the computed marginal rows.
 
 ---
 
@@ -86,16 +86,28 @@ AA needs 4.5:1 for normal text, 3:1 for large text (24px, or 18.66px bold), and 
 | `--color-danger` | row surface over darkest page | 5.48 | Pass |
 | `--color-danger` | bare page, darkest stop `#c5d8b8` | 4.35 | **Fail** if it is ever placed straight on the page. It isn't today. |
 | muted `#5c6b52` (today) | page top `#f3f7ee` | 5.26 | Pass |
-| muted `#5c6b52` | `--color-bg` `#e8efe2` | 4.86 | **Marginal**: before grain |
+| muted `#5c6b52` | `--color-bg` `#e8efe2` | 4.86 | **Fail in practice**: desktop filter labels measure 4.49 at their darkest pixels (see below) |
 | muted `#5c6b52` | page shade `#c5d8b8` | 3.77 | **Fail**. On a phone the top-right radial (900×500px) covers the whole header, so the tagline and filter labels sit on this color. |
 | muted `#5c6b52` | page bottom `#cfdcbc` | 3.97 | **Fail** |
 | muted `#5c6b52` | empty/error panel over shade | 4.40 | **Fail** |
-| muted `#5c6b52` | row surface over shade | 4.76 | Marginal |
+| muted `#5c6b52` | row surface over shade | 4.76 | **Pass in practice**: rows measure about 5.2, because they rarely sit over the darkest stop (see below) |
 | muted `#5c6b52` | dialog / field | 5.41 / 5.11 | Pass |
 | `.field em` (muted at `opacity: 0.75`) | dialog | 3.23 | **Fail**: the "(optional)" hint |
 | `.field em` | page shade | 2.57 | **Fail** |
 | Placeholder (UA default, about `#757575`) | field over page shade | 4.13 | **Fail**: placeholder color is not set |
 | **Proposed** `--color-text-muted` `#4a5842` | page shade / empty / row / field / dialog | 5.02 / 5.85 / 6.33 / 6.80 / 7.20 | Pass everywhere |
+
+**Measured on real pixels** (`bp-qa`, 2026-12-04). `index.html` served by `server.js` in headless Chrome. Text was made transparent, then every background pixel inside each muted element's box was compared with the text color, with grain included. Values are mean / darkest 5% (p05). A p05 below 4.5 fails.
+
+| Element | 375px, `#5c6b52` | 1280px, `#5c6b52` |
+|---|---|---|
+| `.tagline` | 4.41 / 4.10 **Fail** | 4.95 / 4.81 |
+| Filter labels | 4.91 / 4.71 | 4.83 / 4.49 **Fail** |
+| `#result-count` | 4.90 / 4.76 | 4.80 / 4.66 |
+| `.event-location` | 5.29 / 5.23 | 5.23 / 5.15 |
+| `.meta-label` | 5.28 / 5.21 | 5.23 / 5.16 |
+
+With the proposed `#4a5842`, the lowest p05 anywhere is **5.45**, which passes. The grain darkens less than the gradient varies on its own. `bp-qa` independently recomputed every ratio in this section and matched within ±0.01.
 
 **Fix:** set `--color-text-muted: #4a5842`. Remove `opacity: 0.75` from `.field em` and use the weight change alone. Set `::placeholder { color: var(--color-text-muted); opacity: 1; }`.
 
@@ -539,12 +551,17 @@ For PT-ENG-1, the contract is:
 2. Spacing, type scale, breakpoints, and focus behavior are not themeable. They are layout and accessibility.
 3. Each theme must pass every text and non-text pair in 1.3 using its own values. That check should be a test: a script that reads the theme's tokens and computes the ratios.
 4. The current themes move onto the contract one at a time in Phase T. Until then they keep working as they are.
+5. **Derived tokens resolve where they are declared** (found by `bp-qa`). A custom property such as `--color-success: var(--color-brand)` is computed on the element that declares it. Descendants inherit the computed value, not the formula. If the derived tokens lived only on `:root`, a theme on a descendant element (the gallery uses `<div data-theme="frost">`) that overrides `--color-brand` would **not** change `--color-success`, `--color-focus`, `--focus-ring`, or any deprecated alias (`--lane`, `--muted`, `--line`, …). Rule:
+   - **Base tokens** (literal values) are declared on `:root`. A theme overrides only base tokens.
+   - **Derived tokens and deprecated aliases** (anything defined with `var()`) are declared on `:root, [data-theme]`, so they re-resolve inside every theme scope. Section 8 is split this way.
+   - A theme never redeclares a derived token, so the derived list stays in one place.
+   - `data-theme` works on `<html>` and on any descendant (the gallery). PT-QA-1 tests a descendant-scoped theme: override `--color-brand` on `[data-theme]` and check that `--color-success`, `--focus-ring`, and `--lane` follow it.
 
 ---
 
 ## 8. Root block
 
-This is the target `:root` for `styles.css`. It is not applied yet. The first FE task that edits `styles.css` adds it, along with the alias lines at the bottom.
+This is the target token block for `styles.css`. It is not applied yet. The first FE task that edits `styles.css` adds it. There are two blocks: base tokens on `:root`, then derived tokens and aliases on `:root, [data-theme]` (section 7, rule 5).
 
 ```css
 :root {
@@ -571,12 +588,10 @@ This is the target `:root` for `styles.css`. It is not applied yet. The first FE
   --color-accent-hover: #d8ff4f;
   --color-on-accent: #15200c;
   --color-danger: #a33a2a;
-  --color-success: var(--color-brand);
   --color-border: rgba(18, 22, 15, 0.14);
   --color-border-strong: rgba(18, 22, 15, 0.5);
   --color-border-hover: rgba(31, 42, 24, 0.28);
   --color-backdrop: rgba(18, 22, 15, 0.45);
-  --color-focus: var(--color-brand);
   --color-focus-glow: rgba(200, 241, 53, 0.45);
 
   /* type */
@@ -640,8 +655,16 @@ This is the target `:root` for `styles.css`. It is not applied yet. The first FE
   --ease: ease;
 
   /* focus */
-  --focus-ring: 2px solid var(--color-focus);
   --focus-offset: 2px;
+}
+
+/* Derived tokens and aliases. Declared on every theme scope so they
+   re-resolve against that scope's base tokens. Themes never set these. */
+:root,
+[data-theme] {
+  --color-success: var(--color-brand);
+  --color-focus: var(--color-brand);
+  --focus-ring: 2px solid var(--color-focus);
 
   /* deprecated aliases: remove after every file uses the new names */
   --ink: var(--color-text);
