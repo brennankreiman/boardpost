@@ -40,16 +40,39 @@ function listFiles(dir) {
 
 const config = parseJsonc(readFileSync(path.join(root, "wrangler.jsonc"), "utf8"));
 
-describe("wrangler.jsonc static assets", () => {
-  it("serves public/ through the ASSETS binding", () => {
-    assert.equal(config.assets?.directory, "./public");
-    assert.equal(config.assets?.binding, "ASSETS");
+const assetEnvs = Object.entries(config.env ?? {}).filter(([, env]) => env.assets);
+
+describe("wrangler.jsonc legacy top level", () => {
+  it("stays the live boardpost-submissions Worker", () => {
+    assert.equal(config.name, "boardpost-submissions");
+    assert.equal(config.main, "worker/index.js");
   });
 
-  it("runs the Worker first for /api/* so assets never shadow the API", () => {
-    assert.ok(Array.isArray(config.assets?.run_worker_first));
-    assert.ok(config.assets.run_worker_first.includes("/api/*"));
+  it("has no assets binding, which would 405 today's POST / form URL before the Worker runs", () => {
+    assert.equal(config.assets, undefined);
   });
+});
+
+describe("wrangler.jsonc static assets", () => {
+  it("has at least one env that serves the site", () => {
+    assert.ok(assetEnvs.length >= 1);
+  });
+
+  for (const [name, env] of assetEnvs) {
+    it(`${name}: serves public/ through the ASSETS binding`, () => {
+      assert.equal(env.assets.directory, "./public");
+      assert.equal(env.assets.binding, "ASSETS");
+    });
+
+    it(`${name}: runs the Worker first for /api/* so assets never shadow the API`, () => {
+      assert.ok(Array.isArray(env.assets.run_worker_first));
+      assert.ok(env.assets.run_worker_first.includes("/api/*"));
+    });
+
+    it(`${name}: never reuses the legacy Worker name`, () => {
+      assert.ok(env.name && env.name !== config.name);
+    });
+  }
 
   it("has no public/api folder that the Worker-first rule would hide", () => {
     assert.equal(existsSync(path.join(root, "public", "api")), false);

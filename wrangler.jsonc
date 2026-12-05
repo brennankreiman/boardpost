@@ -4,15 +4,6 @@
   "main": "worker/index.js",
   "compatibility_date": "2026-11-23",
   "compatibility_flags": ["nodejs_compat"],
-  // P0-API-1: serve public/ from the Worker. Matching assets are served without running the
-  // Worker. /api/* always runs the Worker (worker/router.js).
-  "assets": {
-    "directory": "./public",
-    "binding": "ASSETS",
-    "run_worker_first": ["/api/*"],
-    "html_handling": "auto-trailing-slash",
-    "not_found_handling": "none"
-  },
   "workers_dev": true,
   "preview_urls": false,
   "observability": {
@@ -27,5 +18,32 @@
   },
   "secrets": {
     "required": ["GITHUB_TOKEN"]
+  },
+  // Everything above is the live legacy boardpost-submissions Worker and must not gain an
+  // assets binding: with assets bound, POST / (today's form URL) returns 405 before the Worker
+  // runs. Static assets live only in named envs (test/worker-config.test.js guards this).
+  "env": {
+    // Local full-stack dev: npm run worker:dev -- --env dev  (site + /api on one origin).
+    // Never deployed; CI deploys only staging and production.
+    "dev": {
+      "name": "boardpost-dev",
+      "workers_dev": false,
+      "assets": {
+        "directory": "./public",
+        "binding": "ASSETS",
+        "run_worker_first": ["/api/*"],
+        "html_handling": "auto-trailing-slash",
+        "not_found_handling": "none"
+      },
+      // vars and secrets are not inherited, so each env repeats them.
+      "vars": {
+        "GITHUB_OWNER": "brennankreiman",
+        "GITHUB_REPO": "boardpost",
+        "ALLOWED_ORIGINS": "http://localhost:8787,http://127.0.0.1:8787"
+      },
+      "secrets": {
+        "required": ["GITHUB_TOKEN"]
+      }
+    }
   }
 }
