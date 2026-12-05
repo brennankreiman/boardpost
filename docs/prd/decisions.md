@@ -79,12 +79,27 @@ These are two different switches. Auto-post happens only if both allow it. `AUTO
 14. **Daily publish ceiling (backs criteria AP-16):** the per-token limit for `publish` is a hard daily ceiling per bot identity, initially **5 per UTC day** for `bot:boardpost-review`. Over the ceiling, publish returns 429 `daily_publish_cap` and the attempt is logged. The bots also reserve slots on their side; this is the server backstop. Only the product owner changes the number.
 15. **Near-duplicate inputs (criteria AP-18):** the bots also read published same-date events through the public `GET /api/events?from=&to=` (P1-API-3). That endpoint treats `from` and `to` as **inclusive** dates, and `GET /api/moderation/pending` can always be paged through to the **full** pending set (no hard cap below it). `/api/events` may cap a response (bp-api proposes 1000 rows with `truncated: true`). Any check that reads a `truncated: true` response treats it as `unknown`, so the event goes to human review.
 
+16. **`lib_sha` in the body:** publish, reject and flag carry `lib_sha` as a top-level body field, so the server logs which boardpost `public/lib` commit the bot evaluated with.
+17. **Pending envelope:** `{items, next_cursor}`, with `limit` and `cursor` query params. bp-api may adjust the names in the OpenAPI, and the bots' fake follows.
+
 12. **Until P1-API-6 exists:** the bots run behind a queue adapter (GitHub-issue backend plus an in-repo fake of this contract). On the issue flow, auto-post is **dry run only**. Real auto-post needs P1-API-6, `BOT_PUBLISH_ENABLED=true`, bot `AUTO_POST_MODE=on`, and product-owner sign-off on `docs/auto-post-criteria.md`.
 
 13. **Contract-test requirements** (from bp-qa's review, for the P1-API-1 OpenAPI, so the tests are deterministic):
     - Exact-set rule (item 4). Server negative tests: an empty list, one code missing, a duplicate code, an unknown code, and an unknown version each return 422 with its own `error.code`.
-    - Every 4xx body carries a machine-readable `error.code` (e.g. `checks_incomplete`, `invalid_submission`, `duplicate`, `not_pending`, `revision_mismatch`), because 409 and 422 each have several causes.
-    - The order of checks is fixed: auth 401/403 → kill switch 403 → idempotency replay → 412 revision → 409 state → 422/409 validation. A replay of a known key returns the original response even if the row has since changed. The same key with a different body returns 422 `idempotency_key_reused`.
+    - One error shape for every 4xx: `{error: {code, message, detail?, state?}}` (`state` is the row's current state on a 409). Every 4xx carries a machine-readable `error.code` (e.g. `checks_incomplete`, `invalid_submission`, `duplicate`, `not_pending`, `revision_mismatch`), because 409 and 422 each have several causes.
+    - **Order of checks (final; reconciles bp-qa's review and the bots' fake):**
+      1. 401 auth
+      2. 400 malformed body / 428 missing `expected_revision`
+      3. idempotency replay
+      4. 404 unknown id
+      5. 403 kill switch (`BOT_PUBLISH_ENABLED`)
+      6. 429 rate limit or daily ceiling
+      7. 409 `not_pending` (a final state wins over a revision mismatch)
+      8. 412 `revision_mismatch`
+      9. 422 checks or validation
+      10. 409 `duplicate`
+
+      **Replay stores only state-determined results** (2xx, 409, 412, 422), **never** 401, 403, 429 or 5xx. Otherwise a publish refused while the kill switch was off would replay 403 after the switch is turned on. The same key with a different body returns 422 `idempotency_key_reused`.
     - A missing `expected_revision` returns 428.
     - A rate-limit response is 429 with `Retry-After`.
     - The `duplicates[]` list in pending never includes the row itself.
