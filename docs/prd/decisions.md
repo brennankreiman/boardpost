@@ -46,7 +46,7 @@ These are two different switches. Auto-post happens only if both allow it. `AUTO
    - the set of `reasons[].code` equals that version's set exactly (none missing, duplicated, or extra), **and**
    - every `result` is `pass`.
 
-   An empty list or an unknown version returns 422. The refusal reason is logged in `moderation_log`. The bots apply the same `allChecksPass(checks, version)` rule in `decide()` and again just before publish. **The code list is pending `apc-2`** (bots-qa found gaps in apc-1); the registry is filled when apc-2 settles.
+   An empty list or an unknown version returns 422. The refusal reason is logged in `moderation_log`. The bots apply the same `allChecksPass(checks, version)` rule in `decide()` and again just before publish. **The code list is pending the revision of `apc-1`** (bots-qa found gaps; apc-1 is being revised in place and is still unsigned). The registry is filled when the revised apc-1 settles.
 5. **`POST /api/moderation/:id/reject`**: body `{actor: {version}, reason_codes: (spam|not_cycling|profanity|inappropriate)[], public_summary, reasons, evidence, criteria_version, expected_revision}`. The bot never auto-rejects for invalid input or a duplicate; those go to human review.
 6. **`POST /api/moderation/:id/flag`** (new, no status change): body `{actor: {version}, decision: "human_review" | "would_auto_post", criteria_version, expected_revision, payload}`. `payload` holds the failing checks, the model's assessment, page evidence, and suggested field fixes. The Phase 2 admin queue shows it.
 7. **Server rules for every mutation:**
