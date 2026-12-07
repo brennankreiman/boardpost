@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { encodeBase64Utf8 } from "../public/lib/base64-utf8.js";
 import { handleRequest } from "../worker/index.js";
 
 const env = {
@@ -37,7 +38,8 @@ function githubMock({ events = [], issueStatus = 201 } = {}) {
     if (url.endsWith("/contents/public/data/events/2027.json")) {
       if (events === null) return new Response("missing", { status: 404 });
       return Response.json({
-        content: btoa(JSON.stringify(events)),
+        // GitHub sends UTF-8 base64 wrapped at 60 characters.
+        content: encodeBase64Utf8(JSON.stringify(events)).replace(/.{60}/g, "$&\n"),
         encoding: "base64",
       });
     }
@@ -84,6 +86,19 @@ describe("submission worker", () => {
       events: [{ id: "evt-1", name: "local gravel fondo", eventDate: "2027-09-12" }],
     });
     const response = await handleRequest(request(submission), env, githubFetch);
+    assert.equal(response.status, 409);
+    assert.equal(calls.some((call) => call.url.endsWith("/issues")), false);
+  });
+
+  it("rejects a duplicate whose published name has non-ASCII characters (QA-P0-01)", async () => {
+    const { githubFetch, calls } = githubMock({
+      events: [{ id: "evt-1", name: "Sea Otter Classic — Gran Fondo", eventDate: "2027-09-12" }],
+    });
+    const response = await handleRequest(
+      request({ ...submission, name: "Sea Otter Classic — Gran Fondo" }),
+      env,
+      githubFetch
+    );
     assert.equal(response.status, 409);
     assert.equal(calls.some((call) => call.url.endsWith("/issues")), false);
   });

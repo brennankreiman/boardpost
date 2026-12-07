@@ -125,6 +125,7 @@ Current list: Alleycat, Charity, Cycle Messenger, Cyclocross, Gravel, MTB, Other
 | `public/lib/duplicates.js` | Name and URL duplicate keys |
 | `public/lib/validate-event.js` | Checks for objects already in the year files |
 | `public/lib/validate-submission.js` | Checks for a form payload, before an id exists |
+| `public/lib/base64-utf8.js` | UTF-8-safe base64 decode/encode (GitHub contents, year-file imports). Never use bare `atob` on text |
 | `public/data/events/index.json` | Year index |
 | `public/data/events/YYYY.json` | Events for that year |
 | `worker/index.js` | Submission Worker |
