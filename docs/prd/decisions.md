@@ -6,6 +6,14 @@ Format: **D-<n> (date): title.** Decision, who made it, consequences, and linked
 
 ---
 
+## D-6 (2026-12-07): Keep the legacy submission Worker through cutover
+
+**Decided by:** the product owner, 2026-12-07.
+
+- The live `boardpost-submissions` Worker stays untouched through the cutover. Today's GitHub Pages form posts to its root URL, and a Worker with static assets answers `POST /` with 405 before Worker code runs, so that form cannot move onto the new Workers.
+- New Workers `boardpost-staging` and `boardpost-production` serve `public/` plus `/api/*` (P0-API-1, P0-API-2). The top-level `wrangler.jsonc` stays the legacy config, with no static assets, guarded by `test/worker-config.test.js`.
+- The legacy Worker retires after the GitHub Pages cutover window.
+
 ## D-5 (2026-12-04): Phase 1 board parity details for `GET /api/events`
 
 **Decided by:** bp-pm, from the plan's Phase 1 goal ("the board behaves the same"). Raised by bp-fe.
