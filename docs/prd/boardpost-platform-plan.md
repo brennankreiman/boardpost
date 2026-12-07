@@ -24,7 +24,7 @@ boardpost is a cycling events board. Today it runs only on free hosting:
 
 - **Started in Cursor.** boardpost was first built with Cursor agents, which is why the branches are named `cursor/*` and the rules live in `.cursor/rules/`. The default branch is still `cursor/cycling-events-board-mvp`. Keep the existing names; do not rename branches or move the rules.
 - **GitHub-issue submissions.** We then added the submission form. The Cloudflare Worker `boardpost-submissions` validates the form and opens a GitHub issue labeled `submission`. Approved JSON is merged into the year files.
-- **Separate review-agent repo: `boardpost-agents`.** This lives at `/Users/bebop/Projects/boardpost-agents`, a separate folder and a separate private repo. It is not part of the public site. It holds two Agent SDK bots that run on Cursor hosting:
+- **Separate review-agent repo: `boardpost-agents`.** It is a separate private repo. It is not part of the public site. It holds two Agent SDK bots that run on Cursor hosting:
   - `boardpost-review` triages `submission` issues, auto-closes spam, and labels the rest `agent-reviewed`.
   - After a human adds `approved`, `boardpost-write` opens a PR on boardpost that adds the event to `public/data/events/YYYY.json`.
 
@@ -315,7 +315,7 @@ These live in `public/lib`:
 - `filter-events.js`, `select-years.js`, `event-detail.js`
 - `filter-local.js`, `local-categories.js`, `validate-local-submission.js` (on `cursor/local-events` until P0-ORC-1 merges it)
 
-The themes gallery is `public/theme-preview.html`, `public/themes/*.css`, and `test/theme-preview.test.js`, on `cursor/filter-ui-submit-defaults`. The review bots are in `/Users/bebop/Projects/boardpost-agents`.
+The themes gallery is `public/theme-preview.html`, `public/themes/*.css`, and `test/theme-preview.test.js`, on `cursor/filter-ui-submit-defaults`. The review bots are in the separate private `boardpost-agents` repo.
 
 The tests in `test/submit-event.test.js` show the fake-client pattern to extend.
 

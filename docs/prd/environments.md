@@ -22,7 +22,7 @@ Maps each environment to its hosting, data, and Stripe Sandbox. **Names and IDs 
 
 ## Secrets by environment (names only)
 
-See the studio list in `jobs/boardpost/notes/secrets-needed.md`. Each name is set separately for staging and production.
+The product owner keeps the list of secret names per phase. Each name is set separately for staging and production.
 
 | Secret | Needed from | local | staging | production |
 | --- | --- | --- | --- | --- |
