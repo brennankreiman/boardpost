@@ -1,3 +1,4 @@
+import { decodeBase64Utf8 } from "../public/lib/base64-utf8.js";
 import { findDuplicates } from "../public/lib/duplicates.js";
 import { submissionIssues, submissionRecord } from "../public/lib/validate-submission.js";
 import { routeRequest } from "./router.js";
@@ -155,8 +156,7 @@ async function loadYearEvents(env, year, githubFetch) {
   }
 
   const payload = await response.json();
-  const encoded = String(payload.content ?? "").replaceAll("\n", "");
-  const events = JSON.parse(atob(encoded));
+  const events = JSON.parse(decodeBase64Utf8(payload.content));
   if (!Array.isArray(events)) throw new Error("year file is not an array");
   return events;
 }
