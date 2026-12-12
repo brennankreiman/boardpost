@@ -13,7 +13,7 @@
     "worker:deploy": "wrangler deploy"
   },
   "engines": {
-    "node": ">=18"
+    "node": ">=22.12"
   },
   "dependencies": {
     "express": "^4.21.2"
