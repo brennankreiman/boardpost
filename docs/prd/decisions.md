@@ -6,6 +6,17 @@ Format: **D-<n> (date): title.** Decision, who made it, consequences, and linked
 
 ---
 
+## D-10 (2026-12-11): Roadmap approved: sequencing and scope
+
+**Decided by:** the product owner, approving the 2026-12-11 roadmap as written.
+
+1. **Finish Phase 0 first**, including the approved accessibility and polish fixes. Then Phase 1.
+2. **Phase 1 is sport-neutral:** a `sport` column on events (launch value `cycling`) and per-sport categories in the P1-API-1 contract.
+3. **Phase 1 dual-writes:** each accepted submission is stored in D1 **and** still opens a GitHub issue, until the Phase 2 admin queue exists. Then the issue is retired.
+4. **Bots:** the first deploy is deferred until the Phase 1 moderation API (P1-API-6) exists, and then targets it directly, with no GitHub-issue dry run. The issue-flow write bot (`boardpost-write`) is dropped. P1-ORC-1 shrinks to agreeing the cutover date.
+5. **Deferred:** the local board (D-8) and Phase T (themes and growth).
+6. **Pace:** at most two agents work at once, one task at a time on the critical path.
+
 ## D-9 (2026-12-11): Short GitHub Pages cutover window
 
 **Decided by:** the product owner. Once production on `boardpost.app` is verified (P0-QA-1 passes there), GitHub Pages serves a redirect stub only briefly. Then `pages.yml` and the legacy `boardpost-submissions` Worker are retired. The site has almost no visitors yet.
