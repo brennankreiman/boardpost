@@ -1,12 +1,15 @@
 import { decodeBase64Utf8 } from "../public/lib/base64-utf8.js";
 import { findDuplicates } from "../public/lib/duplicates.js";
 import { submissionIssues, submissionRecord } from "../public/lib/validate-submission.js";
+import { routeRequest } from "./router.js";
 
 const MAX_BODY_BYTES = 8000;
 
 export default {
   async fetch(request, env) {
-    return handleRequest(request, env);
+    // With no ASSETS binding (the legacy top-level Worker), routeRequest sends every request to
+    // handleRequest, exactly as before.
+    return routeRequest(request, env, { submissions: (req, workerEnv) => handleRequest(req, workerEnv) });
   },
 };
 

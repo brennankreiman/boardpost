@@ -1,0 +1,227 @@
+openapi: 3.1.0
+info:
+  title: boardpost API
+  version: 0.1.0-phase0
+  description: |
+    Phase 0 contract (P0-API-1). It documents the submission endpoint **as it behaves today**
+    (`worker/index.js` `handleRequest`), moved to `/api/submissions` on the Worker's own origin.
+    Phase 0 does not change request or response bodies. The Phase 1 contract (P1-API-1)
+    replaces the internals with D1 and adds `GET /api/events` and the moderation API (decision D-3).
+
+    Fields marked "lands with P0-ORC-1" exist on the open branches
+    `cursor/filter-ui-submit-defaults` (`description`, `moreInfoUrl`) and `cursor/local-events`
+    (`board: "local"`, `city`, `region`, local categories). They are accepted only after those
+    branches merge into the default branch.
+
+    Text rules: the validators trim every string before checking it. A whitespace-only value counts
+    as missing, and `minLength`/`maxLength` below apply to the trimmed value. Unknown body properties
+    are accepted and ignored: only the documented fields are copied into the record.
+
+    Validation rules are defined once in `public/lib` (`validate-submission.js`,
+    `validate-local-submission.js`, `event-detail.js`, `duplicates.js`). The limits below mirror
+    them for reviewers. If they disagree, the code in `public/lib` is the source of truth.
+servers:
+  - url: /
+    description: Same origin as the board (Worker static assets + API). Staging and production hosts come from P0-ORC-2.
+  - url: https://boardpost-submissions.brennankreiman.workers.dev
+    description: Legacy Worker. Accepts the same body at `POST /` until GitHub Pages retires (P0-API-2).
+
+paths:
+  /api/submissions:
+    options:
+      summary: CORS preflight
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+      responses:
+        "204":
+          description: Origin is in `ALLOWED_ORIGINS`. Returns CORS headers.
+          headers:
+            Access-Control-Allow-Origin: { schema: { type: string } }
+            Access-Control-Allow-Methods: { schema: { type: string, const: "POST, OPTIONS" } }
+            Access-Control-Allow-Headers: { schema: { type: string, const: Content-Type } }
+        "403":
+          description: Origin is missing or not allowed. Empty body.
+    post:
+      summary: Submit an event for review
+      description: |
+        Validates the body with the shared `public/lib` validators, rejects duplicates of
+        **published** events in the same year file (same normalized name + date, or same
+        normalized registration URL + date), assigns `id` (`evt-` + 8 hex) and
+        `source: "submission"`, and opens a GitHub issue labeled `submission`. The visitor never
+        sees the issue.
+
+        `Origin` is required and must be listed in the env's `ALLOWED_ORIGINS`. Browsers send it on
+        every POST, same-origin included, so each env lists its own origin.
+        Known gap closed in Phase 1 (P1-API-4): pending submissions are not part of the duplicate check.
+      parameters:
+        - $ref: "#/components/parameters/Origin"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              description: |
+                `board: "local"` selects `LocalEventSubmission` (lands with P0-ORC-1). Any other
+                value, or no value, selects `EventSubmission`.
+              oneOf:
+                - $ref: "#/components/schemas/EventSubmission"
+                - $ref: "#/components/schemas/LocalEventSubmission"
+      responses:
+        "201":
+          description: Accepted for review. The response has no issue URL or id.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ok]
+                additionalProperties: false
+                properties:
+                  ok: { type: boolean, const: true }
+        "400":
+          description: Body is not JSON, or validation failed. `error` is the first problem found.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "403":
+          description: Origin is missing or not in `ALLOWED_ORIGINS`.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "405":
+          description: Method other than POST or OPTIONS.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "409":
+          description: Duplicate of a published event (name + date, or registration URL + date).
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "413":
+          description: Body over 8000 bytes.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "502":
+          description: GitHub read or write failed.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "503":
+          description: The `GITHUB_TOKEN` secret is not configured in this env.
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /api/{unknown}:
+    description: |
+      Any `/api` path other than `/api/submissions` (including bare `/api`), for every method. The
+      Worker runs first for `/api` and `/api/*`, so static assets and the HTML 404 page never answer here.
+    parameters:
+      - name: unknown
+        in: path
+        required: true
+        schema: { type: string }
+    get:
+      summary: Unknown API route (GET)
+      responses:
+        "404": { $ref: "#/components/responses/NotFound" }
+    head:
+      summary: Unknown API route (HEAD)
+      responses:
+        "404": { $ref: "#/components/responses/NotFound" }
+    post:
+      summary: Unknown API route (POST)
+      responses:
+        "404": { $ref: "#/components/responses/NotFound" }
+    put:
+      summary: Unknown API route (PUT)
+      responses:
+        "404": { $ref: "#/components/responses/NotFound" }
+    patch:
+      summary: Unknown API route (PATCH)
+      responses:
+        "404": { $ref: "#/components/responses/NotFound" }
+    delete:
+      summary: Unknown API route (DELETE)
+      responses:
+        "404": { $ref: "#/components/responses/NotFound" }
+    options:
+      summary: Unknown API route (OPTIONS)
+      responses:
+        "404": { $ref: "#/components/responses/NotFound" }
+
+components:
+  responses:
+    NotFound:
+      description: Unknown API route.
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  parameters:
+    Origin:
+      name: Origin
+      in: header
+      required: true
+      schema: { type: string, format: uri }
+
+  schemas:
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: string
+          description: Short, visitor-safe message.
+
+    IsoDate:
+      type: string
+      pattern: "^\\d{4}-\\d{2}-\\d{2}$"
+      description: Real calendar date `YYYY-MM-DD` (checked by `isISODate`).
+
+    HttpUrl:
+      type: string
+      pattern: "^[Hh][Tt][Tt][Pp][Ss]?://"
+
+    DetailFields:
+      description: Optional detail fields. Lands with P0-ORC-1 (`public/lib/event-detail.js`).
+      type: object
+      properties:
+        description:
+          type: string
+          maxLength: 600
+          description: Trimmed. Blank values are dropped.
+        moreInfoUrl:
+          $ref: "#/components/schemas/HttpUrl"
+
+    EventSubmission:
+      description: Main board submission (`validate-submission.js`). `board` is absent or anything other than `"local"`.
+      allOf:
+        - $ref: "#/components/schemas/DetailFields"
+        - type: object
+          required: [name, eventDate, registrationDeadline, cost, category]
+          properties:
+            board:
+              type: string
+              not: { const: local }
+              description: Optional. Any value other than `"local"` (or no value) means the main board.
+            name: { type: string, minLength: 1, maxLength: 120 }
+            eventDate: { $ref: "#/components/schemas/IsoDate" }
+            registrationDeadline: { $ref: "#/components/schemas/IsoDate" }
+            cost:
+              type: string
+              minLength: 1
+              maxLength: 40
+              description: Free text today (for example "$35"). Becomes `cost_text`. Integer cents arrive with ticketing in Phase 5.
+            category:
+              type: string
+              enum: [Alleycat, Charity, Cycle Messenger, Cyclocross, Gravel, MTB, Other, Road, Track]
+              description: Source of truth is `public/lib/categories.js`.
+            location: { type: string, maxLength: 80 }
+            registrationUrl: { $ref: "#/components/schemas/HttpUrl" }
+
+    LocalEventSubmission:
+      description: Local board submission (`validate-local-submission.js`). Lands with P0-ORC-1.
+      allOf:
+        - $ref: "#/components/schemas/DetailFields"
+        - type: object
+          required: [board, name, eventDate, registrationDeadline, cost, category, city]
+          properties:
+            board: { type: string, const: local }
+            name: { type: string, minLength: 1, maxLength: 120 }
+            eventDate: { $ref: "#/components/schemas/IsoDate" }
+            registrationDeadline: { $ref: "#/components/schemas/IsoDate" }
+            cost: { type: string, minLength: 1, maxLength: 40 }
+            category:
+              type: string
+              enum: [Bike Swap, Group Ride, Social Gathering]
+              description: Source of truth is `public/lib/local-categories.js`.
+            city: { type: string, minLength: 1, maxLength: 80 }
+            region: { type: string, maxLength: 80 }
+            location: { type: string, maxLength: 80 }
+            registrationUrl: { $ref: "#/components/schemas/HttpUrl" }

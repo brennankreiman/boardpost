@@ -1,0 +1,3 @@
+# Files in public/ that the Worker static-assets upload skips (.gitignore syntax).
+.assetsignore
+.DS_Store
