@@ -95,7 +95,7 @@ Each old decision is reversed only in the phase that changes it. That phase's PR
 
 ### Positive
 
-- One origin for the site and the API. Once P0-API-1's router ships, the forms post to the relative `api/submissions` instead of the hard-coded production `workers.dev` URL (QA-P0-03; bp-fe changes `SUBMISSION_URL`). `ALLOWED_ORIGINS` then lists each env's own origin, because browsers send `Origin` on same-origin POSTs too, plus the legacy origins during cutover.
+- One origin for the site and the API. Once P0-API-1's router ships, the forms post to the relative `api/submissions` instead of the hard-coded production `workers.dev` URL (QA-P0-03; the front end changes `SUBMISSION_URL`). Each env's `ALLOWED_ORIGINS` then lists only its own origin, because browsers send `Origin` on same-origin POSTs too. The GitHub Pages form keeps posting to the legacy `boardpost-submissions` Worker during cutover, and that Worker never gets the new origins.
 - Atomic writes in D1 make capacity holds, idempotent webhooks, and the pending-duplicate check possible (P1-API-4 closes today's gap).
 - Server-rendered `/e/:slug` pages carry real OG tags and structured data for sharing and search.
 - One vendor and one deployable unit (`wrangler.jsonc`) for hosting, data, storage, cron, and rate limiting.
