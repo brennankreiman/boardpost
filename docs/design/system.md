@@ -17,7 +17,7 @@ Nothing from the pending branches is merged into this branch. This doc describes
 
 Docs only: this task changes no CSS. The token names, the `:root` block (section 8), and the fixes (section 9) are the contract that later FE tasks and PT-ENG-1 apply.
 
-Contrast ratios were computed with the WCAG 2.1 relative luminance formula. Translucent backgrounds were composited over the page color that sits under them, and the result was measured. The worst case is the darkest gradient stop, `#c5d8b8`. `bp-qa` then sampled real rendered pixels (grain included); those results are in 1.3 under "Measured on real pixels" and override the computed marginal rows.
+Contrast ratios were computed with the WCAG 2.1 relative luminance formula. Translucent backgrounds were composited over the page color that sits under them, and the result was measured. The worst case is the darkest gradient stop, `#c5d8b8`. QA then sampled real rendered pixels (grain included); those results are in 1.3 under "Measured on real pixels" and override the computed marginal rows.
 
 ---
 
@@ -97,7 +97,7 @@ AA needs 4.5:1 for normal text, 3:1 for large text (24px, or 18.66px bold), and 
 | Placeholder (UA default, about `#757575`) | field over page shade | 4.13 | **Fail**: placeholder color is not set |
 | **Proposed** `--color-text-muted` `#4a5842` | page shade / empty / row / field / dialog | 5.02 / 5.85 / 6.33 / 6.80 / 7.20 | Pass everywhere |
 
-**Measured on real pixels** (`bp-qa`, 2026-12-04). `index.html` served by `server.js` in headless Chrome. Text was made transparent, then every background pixel inside each muted element's box was compared with the text color, with grain included. Values are mean / darkest 5% (p05). A p05 below 4.5 fails.
+**Measured on real pixels** (QA, 2026-12-04). `index.html` served by `server.js` in headless Chrome. Text was made transparent, then every background pixel inside each muted element's box was compared with the text color, with grain included. Values are mean / darkest 5% (p05). A p05 below 4.5 fails.
 
 | Element | 375px, `#5c6b52` | 1280px, `#5c6b52` |
 |---|---|---|
@@ -107,7 +107,7 @@ AA needs 4.5:1 for normal text, 3:1 for large text (24px, or 18.66px bold), and 
 | `.event-location` | 5.29 / 5.23 | 5.23 / 5.15 |
 | `.meta-label` | 5.28 / 5.21 | 5.23 / 5.16 |
 
-With the proposed `#4a5842`, the lowest p05 anywhere is **5.45**, which passes. The grain darkens less than the gradient varies on its own. `bp-qa` independently recomputed every ratio in this section and matched within ±0.01.
+With the proposed `#4a5842`, the lowest p05 anywhere is **5.45**, which passes. The grain darkens less than the gradient varies on its own. QA independently recomputed every ratio in this section and matched within ±0.01.
 
 **Fix:** set `--color-text-muted: #4a5842`. Remove `opacity: 0.75` from `.field em` and use the weight change alone. Set `::placeholder { color: var(--color-text-muted); opacity: 1; }`.
 
@@ -259,7 +259,7 @@ Custom properties can't be used in media queries, so these are named constants. 
 
 **Flag: the CSS is desktop first.** Every query is `max-width` and overrides a desktop default. The rules require mobile first.
 
-**Policy (approved by `bp-pm`, 2026-12-04):** convert to mobile first when a file is touched, not all at once.
+**Policy (approved by the PM, 2026-12-04):** convert to mobile first when a file is touched, not all at once.
 - New CSS starts at the single-column layout and adds `min-width` queries at `--bp-sm`, `--bp-md`, `--bp-lg`.
 - When a task edits a rule block that sits inside a `max-width` query, or the base rule that query overrides, that task rewrites the block as base plus `min-width`. It leaves untouched blocks alone.
 - A rewrite must not change the rendered layout at 360, 640, 768, 960, and 1280px. The PR includes before and after screenshots at those widths.
@@ -501,7 +501,7 @@ Submit errors use the form note (6.8), not this panel.
 | Place line | `local.css` `.event-place` | City, region, and location, joined by `placeLine()` in `local.js`. `--color-text` semibold, `--text-sm`. |
 | Expanded row | `local.css` `.event-detail`, `.detail-kicker`, `.detail-description`, `.detail-facts`, `.detail-actions` | Same pattern as detail.css. Canonical values are in 6.4. |
 | Detail dialog | `local.html` `#detail-dialog > .detail-card`; `local.css` `.detail-dialog`, `.detail-card` | Same component as the detail.css dialog. Use `.detail-sheet` (6.4). |
-| Submit form, extra fields | `local.html` `#event-form`: City (required), Region with `<datalist>`, Description `<textarea maxlength="600">`, More info URL | Textarea styled per 6.7. Validation for these fields is `public/lib/validate-local-submission.js` (owned by `bp-api`). No CSS here. |
+| Submit form, extra fields | `local.html` `#event-form`: City (required), Region with `<datalist>`, Description `<textarea maxlength="600">`, More info URL | Textarea styled per 6.7. Validation for these fields is `public/lib/validate-local-submission.js` (owned by the API owner). No CSS here. |
 | Submit dialog scroll | `local.css` `.event-dialog { max-height; overflow: auto }` | Needed on the main board too (6.5). |
 
 ### 6.13 Event detail behavior (both boards)
@@ -551,7 +551,7 @@ For PT-ENG-1, the contract is:
 2. Spacing, type scale, breakpoints, and focus behavior are not themeable. They are layout and accessibility.
 3. Each theme must pass every text and non-text pair in 1.3 using its own values. That check should be a test: a script that reads the theme's tokens and computes the ratios.
 4. The current themes move onto the contract one at a time in Phase T. Until then they keep working as they are.
-5. **Derived tokens resolve where they are declared** (found by `bp-qa`). A custom property such as `--color-success: var(--color-brand)` is computed on the element that declares it. Descendants inherit the computed value, not the formula. If the derived tokens lived only on `:root`, a theme on a descendant element (the gallery uses `<div data-theme="frost">`) that overrides `--color-brand` would **not** change `--color-success`, `--color-focus`, `--focus-ring`, or any deprecated alias (`--lane`, `--muted`, `--line`, …). Rule:
+5. **Derived tokens resolve where they are declared** (found by QA). A custom property such as `--color-success: var(--color-brand)` is computed on the element that declares it. Descendants inherit the computed value, not the formula. If the derived tokens lived only on `:root`, a theme on a descendant element (the gallery uses `<div data-theme="frost">`) that overrides `--color-brand` would **not** change `--color-success`, `--color-focus`, `--focus-ring`, or any deprecated alias (`--lane`, `--muted`, `--line`, …). Rule:
    - **Base tokens** (literal values) are declared on `:root`. A theme overrides only base tokens.
    - **Derived tokens and deprecated aliases** (anything defined with `var()`) are declared on `:root, [data-theme]`, so they re-resolve inside every theme scope. Section 8 is split this way.
    - A theme never redeclares a derived token, so the derived list stays in one place.
