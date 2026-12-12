@@ -6,6 +6,26 @@ Format: **D-<n> (date): title.** Decision, who made it, consequences, and linked
 
 ---
 
+## D-9 (2026-12-11): Short GitHub Pages cutover window
+
+**Decided by:** the product owner. Once production on `boardpost.app` is verified (P0-QA-1 passes there), GitHub Pages serves a redirect stub only briefly. Then `pages.yml` and the legacy `boardpost-submissions` Worker are retired. The site has almost no visitors yet.
+
+## D-8 (2026-12-11): Local events on hold
+
+**Decided by:** the product owner. The local board (`cursor/local-events`) stays unmerged until the main board looks good and works well. Phase 1 builds the `board` column but serves only `events`. Local-board UI work, the local smoke steps, and local parity checks are deferred. The branch is kept, not deleted.
+
+## D-7 (2026-12-11): Name, domain, and multi-sport scope
+
+**Decided by:** the product owner.
+
+- The name stays **boardpost**. Production is `https://boardpost.app`, staging is `https://staging.boardpost.app`, both on Cloudflare.
+- boardpost will grow beyond cycling to running and other athletic and outdoor events. New work stays **sport-neutral**: no cycling-only names in tables, columns, routes, or shared modules, and user-facing copy that does not assume cycling. Cycling remains the launch focus.
+- Consequences, each settled at its phase's contract review:
+  - Phase 1: the events table gets a `sport` column (launch value `cycling`). Categories are scoped per sport (today's list becomes the cycling set).
+  - The bots' category check (criteria AP-22) checks against the event's sport's categories, not a fixed cycling list.
+  - Phase 3: `schema.org/SportsEvent` covers all sports.
+  - Phase T and growth copy: neutral by default.
+
 ## D-6 (2026-12-07): Keep the legacy submission Worker through cutover
 
 **Decided by:** the product owner, 2026-12-07.
@@ -112,6 +132,10 @@ These are two different switches. Auto-post happens only if both allow it. `AUTO
     - A rate-limit response is 429 with `Retry-After`.
     - The `duplicates[]` list in pending never includes the row itself.
     - A call with an invalid or missing token is logged with actor `unauthenticated` and no body fields.
+
+18. **Flagged rows stay flagged across edits:** once a pending row is flagged, the flag persists when the submitter edits the row and `revision` increments. `flagged=0` keeps excluding it, and the human queue keeps owning it. If an edit should re-trigger bot review, the row is returned under a separate filter (e.g. `flagged=1&edited_since_flag=1`), never under `flagged=0`.
+19. **Blind calibration in the admin UI (Phase 2):** during calibration the bot flags with `decision: human_review`, and its payload carries `eligible`, `wouldAutoPost`, and `eligibleExceptAllowlist`. The admin queue must not show those fields, or any `would_auto_post` decision, unless the product owner turns on "show eligibility" (bot setting `AUTO_POST_SHOW_ELIGIBLE`). A fallback flag after a refused publish uses `Idempotency-Key` `<publish key>:flag`; that is a new key, not a reuse.
+20. **Open contract gaps for P1-API-1** (from the bots' follow-ups): pin the `evidence` shape and a size cap (page text ≤ 64k characters); key casing (the bots send camelCase); whether a missing `actor` is 400; and whether extra fields (`decision` on reject, `reasons` on flag) are listed or ignored.
 
 **Not stored:** submitter IP or IP hash. The bots don't need it. Storing it would be a separate privacy decision for the product owner.
 **Open, bot side:** hosted egress for organizer-page fetches (product-owner checklist D8). Without it, every URL-based criterion fails, so nothing auto-posts in production.

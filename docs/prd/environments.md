@@ -1,11 +1,14 @@
 # Environments
 
+**Cloudflare account ID:** `544280793805d3d1d32ea52c61882d05` (an identifier, not a secret). **Domain:** `boardpost.app`, registered and served through Cloudflare.
+
 Maps each environment to its hosting, data, and Stripe Sandbox. **Names and IDs only. Never put secret values here.** The product owner sets every Worker secret per environment (`wrangler secret` is not run by agents). The Orchestrator fills this in as P0-ORC-2 and P0-API-2 land.
 
 | | local | staging | production |
 | --- | --- | --- | --- |
-| URL | `http://localhost:8787` (`npm run worker:dev`); `http://localhost:3000` (`npm start`, static only) | _TBD (P0-ORC-2)_ | _custom domain, TBD (P0-ORC-2)_ |
-| Worker name / `wrangler` env | default | `staging` (P0-API-2) | `production` (P0-API-2) |
+| URL | `http://localhost:8787` (`npm run worker:dev`); `http://localhost:3000` (`npm start`, static only) | `https://staging.boardpost.app` | `https://boardpost.app` |
+| Worker name / `wrangler` env | `boardpost-dev` / `dev` | `boardpost-staging` / `staging` | `boardpost-production` / `production` |
+| Submissions (Phase 0) | 503 without a local token | **503 by design**: no `GITHUB_TOKEN` (D20 b) until Phase 1 moves submissions to D1 | GitHub issues in `brennankreiman/boardpost` (as today) |
 | Deploys | never deployed | CI on merge to `cursor/cycling-events-board-mvp` | CI manual promote |
 | D1 database | `--local` | _TBD (Phase 1)_ | _TBD (Phase 1)_ |
 | R2 bucket | local | _TBD (Phase 1)_ | _TBD (Phase 1)_ |
@@ -18,7 +21,7 @@ Maps each environment to its hosting, data, and Stripe Sandbox. **Names and IDs 
 
 - Site: GitHub Pages, `https://brennankreiman.github.io/boardpost/`, from `.github/workflows/pages.yml`.
 - Worker: `boardpost-submissions` at `https://boardpost-submissions.brennankreiman.workers.dev`.
-- Pages keeps redirecting to the new origin during cutover (P0-API-1). `pages.yml` is retired after cutover (P0-API-2).
+- **Cutover (D-9, short window):** once production on `boardpost.app` is verified, Pages serves a redirect stub briefly, then `pages.yml` and the legacy `boardpost-submissions` Worker are retired. `https://boardpost.app` must be added to the production Worker's `ALLOWED_ORIGINS`, and is never added to the legacy Worker's.
 
 ## Secrets by environment (names only)
 
