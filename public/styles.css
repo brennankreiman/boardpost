@@ -1,17 +1,118 @@
+/* Tokens: docs/design/system.md section 8. Old short names are aliases. */
 :root {
-  --ink: #12160f;
-  --paper: #e8efe2;
-  --paper-2: #d5e0cc;
-  --lane: #1f2a18;
-  --signal: #c8f135;
-  --signal-ink: #15200c;
-  --muted: #5c6b52;
-  --line: rgba(18, 22, 15, 0.14);
-  --danger: #a33a2a;
-  --shadow: 0 18px 40px rgba(18, 22, 15, 0.12);
-  --radius: 14px;
-  --font-display: "Syne", sans-serif;
-  --font-body: "DM Sans", sans-serif;
+  /* color */
+  --color-text: #12160f;
+  --color-text-muted: #4a5842;
+  --color-bg: #e8efe2;
+  --color-bg-alt: #d5e0cc;
+  --color-bg-glow: #f4ffd4;
+  --color-bg-shade: #c5d8b8;
+  --color-bg-top: #f3f7ee;
+  --color-bg-bottom: #cfdcbc;
+  --color-surface: rgba(255, 255, 255, 0.55);
+  --color-surface-hover: rgba(255, 255, 255, 0.82);
+  --color-surface-active: rgba(255, 255, 255, 0.9);
+  --color-surface-subtle: rgba(255, 255, 255, 0.35);
+  --color-surface-raised: #f7faf3;
+  --color-field: rgba(255, 255, 255, 0.72);
+  --color-field-focus: #ffffff;
+  --color-brand: #1f2a18;
+  --color-brand-hover: #2c3b22;
+  --color-on-brand: #f4ffe8;
+  --color-accent: #c8f135;
+  --color-accent-hover: #d8ff4f;
+  --color-on-accent: #15200c;
+  --color-danger: #a33a2a;
+  --color-border: rgba(18, 22, 15, 0.14);
+  --color-border-strong: rgba(18, 22, 15, 0.5);
+  --color-border-hover: rgba(31, 42, 24, 0.28);
+  --color-backdrop: rgba(18, 22, 15, 0.45);
+  --color-focus-glow: rgba(200, 241, 53, 0.45);
+
+  /* type */
+  --font-display: "Syne", system-ui, sans-serif;
+  --font-body: "DM Sans", system-ui, sans-serif;
+  --text-2xs: 0.75rem;
+  --text-xs: 0.875rem;
+  --text-sm: 0.92rem;
+  --text-md: 1rem;
+  --text-lg: 1.05rem;
+  --text-xl: 1.15rem;
+  --text-2xl: 1.6rem;
+  --text-display: clamp(2.6rem, 7vw, 4.4rem);
+  --weight-regular: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+  --weight-black: 800;
+  --leading-tight: 0.95;
+  --leading-snug: 1.15;
+  --leading-control: 1.2;
+  --leading-body: 1.45;
+  --leading-prose: 1.55;
+  --tracking-display: -0.04em;
+  --tracking-heading: -0.03em;
+  --tracking-title: -0.02em;
+  --tracking-caps: 0.04em;
+  --measure-prose: 65ch;
+
+  /* space */
+  --space-3xs: 0.2rem;
+  --space-2xs: 0.35rem;
+  --space-xs: 0.6rem;
+  --space-sm: 0.85rem;
+  --space-md: 1rem;
+  --space-lg: 1.25rem;
+  --space-xl: 1.4rem;
+  --space-2xl: 2.5rem;
+  --space-3xl: 4rem;
+  --page-gutter: clamp(1.25rem, 4vw, 3.5rem);
+  --control-pad: 0.75rem 0.9rem;
+  --control-height: 2.75rem;
+  --button-pad: 0.8rem 1.2rem;
+  --button-pad-compact: 0.55rem 0.85rem;
+
+  /* shape and effects */
+  --radius-sm: 10px;
+  --radius-md: 14px;
+  --radius-lg: 18px;
+  --radius-pill: 999px;
+  --shadow-dialog: 0 18px 40px rgba(18, 22, 15, 0.12);
+  --blur-surface: 8px;
+  --blur-backdrop: 3px;
+  --grain-opacity: 0.35;
+
+  /* motion */
+  --duration-fast: 0.15s;
+  --duration-base: 0.2s;
+  --duration-enter: 0.7s;
+  --stagger: 0.04s;
+  --ease: ease;
+
+  /* focus */
+  --focus-offset: 2px;
+}
+
+/* Derived tokens and aliases. Declared on every theme scope so they
+   re-resolve against that scope's base tokens. Themes never set these. */
+:root,
+[data-theme] {
+  --color-success: var(--color-brand);
+  --color-focus: var(--color-brand);
+  --focus-ring: 2px solid var(--color-focus);
+
+  /* deprecated aliases: remove after every file uses the new names */
+  --ink: var(--color-text);
+  --paper: var(--color-bg);
+  --paper-2: var(--color-bg-alt);
+  --lane: var(--color-brand);
+  --signal: var(--color-accent);
+  --signal-ink: var(--color-on-accent);
+  --muted: var(--color-text-muted);
+  --line: var(--color-border);
+  --danger: var(--color-danger);
+  --shadow: var(--shadow-dialog);
+  --radius: var(--radius-md);
 }
 
 *,
@@ -125,11 +226,11 @@ main {
 }
 
 .btn-clear {
-  padding: 0.55rem 0.85rem;
-  font-size: 0.78rem;
-  font-weight: 600;
+  padding: var(--button-pad-compact);
+  font-size: var(--text-2xs);
+  font-weight: var(--weight-semibold);
   white-space: nowrap;
-  height: 2.7rem;
+  height: var(--control-height);
 }
 
 .field {
@@ -150,20 +251,21 @@ main {
 
 .field em {
   font-style: normal;
-  font-weight: 500;
+  font-weight: var(--weight-medium);
   text-transform: none;
   letter-spacing: 0;
-  opacity: 0.75;
 }
 
 .field input,
-.field select {
+.field select,
+.field textarea {
   appearance: none;
   width: 100%;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 0.75rem 0.9rem;
-  font: 500 0.98rem/1.2 var(--font-body);
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-sm);
+  padding: var(--control-pad);
+  /* 16px: smaller inputs make iOS Safari zoom on focus. */
+  font: var(--weight-medium) var(--text-md) / var(--leading-control) var(--font-body);
   color: var(--ink);
   background: rgba(255, 255, 255, 0.72);
   text-transform: none;
@@ -171,9 +273,23 @@ main {
   transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
 }
 
+.field textarea {
+  resize: vertical;
+  min-height: 6.5rem;
+  line-height: var(--leading-body);
+}
+
+.field ::placeholder {
+  color: var(--color-text-muted);
+  opacity: 1;
+}
+
 .field input:focus,
-.field select:focus {
-  outline: none;
+.field select:focus,
+.field textarea:focus {
+  /* Transparent, not none: forced-colors mode paints it, where the glow disappears. */
+  outline: 2px solid transparent;
+  outline-offset: 1px;
   border-color: var(--lane);
   background: #fff;
   box-shadow: 0 0 0 3px rgba(200, 241, 53, 0.45);
@@ -225,9 +341,14 @@ main {
 }
 
 .event-location {
-  margin: 0.2rem 0 0;
-  color: var(--muted);
-  font-size: 0.9rem;
+  margin: var(--space-3xs) 0 0;
+  color: var(--color-text);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.event-main .category-pill {
+  margin-top: var(--space-xs);
 }
 
 .meta-label {
@@ -259,7 +380,51 @@ main {
 }
 
 .deadline.warn .meta-value {
-  color: var(--danger);
+  color: var(--color-danger);
+}
+
+/* D31: the deadline warning needs text, not just color (WCAG 1.4.1). */
+.badge-warn {
+  display: inline-block;
+  margin-top: var(--space-3xs);
+  padding: 0.1rem var(--space-2xs);
+  border: 1px solid currentColor;
+  border-radius: var(--radius-pill);
+  color: var(--color-danger);
+  font: var(--weight-bold) var(--text-2xs) / var(--leading-control) var(--font-body);
+  letter-spacing: var(--tracking-caps);
+  text-transform: uppercase;
+}
+
+/* Stacked and two-column rows top-align their cells, so a "Closes soon" badge doesn't shift
+   the neighbouring cell. Only the single-line desktop row centres them (matches max-width: 960px). */
+.event-row > * {
+  align-self: start;
+}
+
+@media (min-width: 961px) {
+  .event-row > * {
+    align-self: center;
+  }
+}
+
+.event-name-btn {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.event-name-btn:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
 }
 
 .btn {
@@ -271,13 +436,30 @@ main {
   border-radius: 999px;
   padding: 0.8rem 1.2rem;
   font: 700 0.95rem/1 var(--font-body);
+  min-height: var(--control-height);
   cursor: pointer;
   text-decoration: none;
-  transition: transform 0.15s ease, background 0.15s ease, color 0.15s ease;
+  transition: transform var(--duration-fast) var(--ease), background var(--duration-fast) var(--ease),
+    color var(--duration-fast) var(--ease);
 }
 
 .btn:hover {
   transform: translateY(-1px);
+}
+
+.btn:disabled,
+.btn[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+}
+
+.btn:focus-visible,
+.icon-close:focus-visible,
+.event-name-btn:focus-visible,
+.empty button:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
 }
 
 .btn-primary {
@@ -291,8 +473,8 @@ main {
 
 .btn-ghost {
   background: transparent;
-  color: var(--ink);
-  border: 1px solid var(--line);
+  color: var(--color-text);
+  border: 1px solid var(--color-border-strong);
 }
 
 .btn-register {
@@ -358,12 +540,20 @@ main {
 }
 
 .icon-close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--control-height);
+  height: var(--control-height);
+  margin: calc(-1 * var(--space-xs)) calc(-1 * var(--space-xs)) 0 0;
+  padding: 0;
   border: none;
+  border-radius: var(--radius-pill);
   background: transparent;
-  font-size: 1.6rem;
+  font-size: var(--text-2xl);
   line-height: 1;
   cursor: pointer;
-  color: var(--muted);
+  color: var(--color-text-muted);
 }
 
 .form-grid {
@@ -455,5 +645,20 @@ main {
 
   .event-row {
     grid-template-columns: 1fr;
+  }
+}
+
+/* D33: no entrance animation, hover lift, or transitions for people who ask for less motion. */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+
+  .btn:hover,
+  .event-row:hover {
+    transform: none;
   }
 }

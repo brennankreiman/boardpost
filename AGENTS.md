@@ -51,12 +51,12 @@ Do not reintroduce or reverse these unless the task says to. Each one marked *Pl
    - Search matches name or location, case-insensitive.
 6. A Register link renders only when `registrationUrl` is set.
 
-`npm start` (`server.js`) serves `public/` on port 3000. GitHub Pages publishes that same folder. There is no bundler.
+`npm start` (`server.js`) serves `public/` on port 3000. GitHub Pages publishes that same folder. There is no bundler. `server.js` is static only: the submit form fails there. To test submissions locally, run `npm run worker:dev -- --env dev` (site and `/api` on one origin, port 8787).
 
 ## Submit flow
 
 1. **Add an event** opens `<dialog id="event-dialog">`. Fields: name, event date, register-by date, cost, category, optional location, optional registration URL.
-2. `public/app.js` posts JSON to `SUBMISSION_URL`, currently `https://boardpost-submissions.brennankreiman.workers.dev`.
+2. `public/app.js` posts JSON to `SUBMISSION_URL` from `public/submission-endpoint.js`: the relative `api/submissions` on the staging and production Workers (same origin), and the legacy `https://boardpost-submissions.brennankreiman.workers.dev` only on `*.github.io` until Pages becomes the redirect stub at cutover.
 3. `worker/index.js` (`handleRequest`):
    - Allows only origins in `ALLOWED_ORIGINS` (`wrangler.jsonc`). Anything else is 403. Preflight from an allowed origin is 204.
    - Rejects a body over 8000 bytes (413) and non-JSON (400).
@@ -139,7 +139,7 @@ Current list: Alleycat, Charity, Cycle Messenger, Cyclocross, Gravel, MTB, Other
 
 ```bash
 npm install
-npm start          # http://localhost:3000
+npm start          # http://localhost:3000 (static; submit doesn't work here)
 npm test
 npm run worker:dev # needs .dev.vars
 npm run worker:deploy

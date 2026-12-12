@@ -2,6 +2,14 @@ import { filterEvents, todayISODate } from "./lib/filter-events.js";
 import { listCategories } from "./lib/categories.js";
 import { selectYears } from "./lib/select-years.js";
 import { eventIdFromSearch, searchWithEventId, usesDesktopDetail } from "./lib/event-detail.js";
+import { submissionErrorMessage, submissionUrl } from "./submission-endpoint.js";
+import {
+  DETAIL_STATE_KEY,
+  detailTreatment,
+  historyActionForClose,
+  historyActionForOpen,
+  isDetailEntry,
+} from "./detail-controller.js";
 
 const board = document.getElementById("board");
 const resultCount = document.getElementById("result-count");
@@ -23,12 +31,14 @@ const detailLocation = document.getElementById("detail-location");
 const detailEventDate = document.getElementById("detail-event-date");
 const detailDeadlineWrap = document.getElementById("detail-deadline-wrap");
 const detailDeadline = document.getElementById("detail-deadline");
+const detailClosesSoon = document.getElementById("detail-closes-soon");
 const detailCost = document.getElementById("detail-cost");
 const detailDescription = document.getElementById("detail-description");
 const detailMore = document.getElementById("detail-more");
 const detailRegister = document.getElementById("detail-register");
 
-const SUBMISSION_URL = "https://boardpost-submissions.brennankreiman.workers.dev";
+const SUBMISSION_URL = submissionUrl(window.location.hostname);
+const CLOSES_SOON_DAYS = 14;
 
 const dateFmt = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -40,8 +50,13 @@ const dateFmt = new Intl.DateTimeFormat("en-US", {
 let fetchedEvents = [];
 let visibleEvents = [];
 let openEventId = eventIdFromSearch(window.location.search);
+// True while the open detail came from the URL (deep link, Back/Forward), not a click.
+let openedViaUrl = Boolean(openEventId);
 let detailDesktop = usesDesktopDetail(window.innerWidth);
-let ignoreDetailClose = false;
+// One-shot: set before a close() the code makes itself, consumed by the async "close" event
+// (QA-P0-02). A synchronous flag has already reset by the time that event fires.
+let programmaticClose = false;
+let formOpener = null;
 
 function formatDate(iso) {
   if (!iso) return "—";
@@ -104,15 +119,28 @@ function findFetchedEvent(id) {
   return fetchedEvents.find((event) => event.id === id) ?? null;
 }
 
-function deadlineClass(iso) {
+function closesSoon(iso) {
   const days = daysUntil(iso);
-  return days >= 0 && days <= 14 ? "deadline warn" : "deadline";
+  return days >= 0 && days <= CLOSES_SOON_DAYS;
+}
+
+function deadlineClass(iso) {
+  return closesSoon(iso) ? "deadline warn" : "deadline";
+}
+
+// D31: the warning is text as well as color (WCAG 1.4.1).
+function closesSoonBadge(iso) {
+  return closesSoon(iso) ? `<span class="badge-warn">Closes soon</span>` : "";
 }
 
 function linkHtml(url, className, label) {
   const href = httpUrl(url);
   if (!href) return "";
   return `<a class="${className}" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+}
+
+function detailPanelId(id) {
+  return `detail-${id}`;
 }
 
 function detailBlock(event) {
@@ -126,7 +154,7 @@ function detailBlock(event) {
   const register = linkHtml(event.registrationUrl, "btn btn-register", "Register");
 
   return `
-    <div class="event-detail">
+    <div class="event-detail" id="${escapeHtml(detailPanelId(event.id))}">
       ${location}
       <div class="detail-facts">
         <div>
@@ -136,6 +164,7 @@ function detailBlock(event) {
         <div class="${deadlineClass(event.registrationDeadline)}">
           <span class="meta-label">Register by</span>
           <div class="meta-value">${formatDate(event.registrationDeadline)}</div>
+          ${closesSoonBadge(event.registrationDeadline)}
         </div>
         <div>
           <span class="meta-label">Cost</span>
@@ -152,6 +181,20 @@ function detailBlock(event) {
   `;
 }
 
+function currentTreatment() {
+  if (!openEventId) return "none";
+  return detailTreatment({
+    desktop: usesDesktopDetail(window.innerWidth),
+    loaded: Boolean(findFetchedEvent(openEventId)),
+    visible: visibleEvents.some((event) => event.id === openEventId),
+    viaUrl: openedViaUrl,
+  });
+}
+
+function nameButton(id) {
+  return board.querySelector(`.event-name-btn[data-event-id="${CSS.escape(id)}"]`);
+}
+
 function renderEvents(events) {
   visibleEvents = events;
   if (!events.length) {
@@ -162,34 +205,39 @@ function renderEvents(events) {
 
   resultCount.textContent = `${events.length} event${events.length === 1 ? "" : "s"}`;
   const desktop = usesDesktopDetail(window.innerWidth);
+  const rowOpen = currentTreatment() === "row";
 
   board.innerHTML = events
     .map((event) => {
-      const deadlineDays = daysUntil(event.registrationDeadline);
-      const deadlineWarn = deadlineDays >= 0 && deadlineDays <= 14;
       const location = event.location
         ? `<p class="event-location">${escapeHtml(event.location)}</p>`
         : "";
       const registerBtn = event.registrationUrl
         ? `<a class="btn btn-register" href="${escapeHtml(event.registrationUrl)}" target="_blank" rel="noopener noreferrer">Register</a>`
         : "";
-      const expanded = !desktop && event.id === openEventId;
-      const expandedAttr = desktop ? "" : ` aria-expanded="${expanded ? "true" : "false"}"`;
+      const expanded = rowOpen && event.id === openEventId;
+      // The name button is the keyboard path into the detail. A row click is a mouse shortcut.
+      const nameAttrs = desktop
+        ? ` aria-haspopup="dialog"`
+        : ` aria-expanded="${expanded ? "true" : "false"}"${
+            expanded ? ` aria-controls="${escapeHtml(detailPanelId(event.id))}"` : ""
+          }`;
 
       return `
-        <article class="event-row${expanded ? " is-expanded" : ""}" data-event-id="${escapeHtml(event.id)}"${expandedAttr}>
+        <article class="event-row${expanded ? " is-expanded" : ""}" data-event-id="${escapeHtml(event.id)}">
           <div class="event-main">
-            <p class="event-name">${escapeHtml(event.name)}</p>
+            <p class="event-name"><button type="button" class="event-name-btn" data-event-id="${escapeHtml(event.id)}"${nameAttrs}>${escapeHtml(event.name)}</button></p>
             ${location}
-            <span class="category-pill" style="margin-top:0.55rem">${escapeHtml(event.category)}</span>
+            <span class="category-pill">${escapeHtml(event.category)}</span>
           </div>
           <div>
             <span class="meta-label">Event date</span>
             <div class="meta-value">${formatDate(event.eventDate)}</div>
           </div>
-          <div class="${deadlineWarn ? "deadline warn" : "deadline"}">
+          <div class="${deadlineClass(event.registrationDeadline)}">
             <span class="meta-label">Register by</span>
             <div class="meta-value">${formatDate(event.registrationDeadline)}</div>
+            ${closesSoonBadge(event.registrationDeadline)}
           </div>
           <div>
             <span class="meta-label">Cost</span>
@@ -203,6 +251,15 @@ function renderEvents(events) {
       `;
     })
     .join("");
+}
+
+/** Re-render the board. If focus was on an event's name button, put it back there. */
+function rerenderBoard(focusId = null) {
+  const active = document.activeElement;
+  const focusedId = board.contains(active) ? active.closest("[data-event-id]")?.dataset.eventId : null;
+  renderEvents(visibleEvents);
+  const id = focusId ?? focusedId;
+  if (id) nameButton(id)?.focus();
 }
 
 function setExternalLink(anchor, url) {
@@ -225,6 +282,7 @@ function populateDetail(event) {
   detailEventDate.textContent = formatDate(event.eventDate);
   detailDeadline.textContent = formatDate(event.registrationDeadline);
   detailDeadlineWrap.className = deadlineClass(event.registrationDeadline);
+  detailClosesSoon.hidden = !closesSoon(event.registrationDeadline);
   detailCost.textContent = event.cost;
   detailDescription.hidden = !event.description;
   detailDescription.textContent = event.description || "";
@@ -233,10 +291,20 @@ function populateDetail(event) {
   detailMore.parentElement.hidden = detailMore.hidden && detailRegister.hidden;
 }
 
-function syncEventQuery() {
-  const next = searchWithEventId(window.location.search, openEventId);
-  if (next === window.location.search) return;
-  history.replaceState(null, "", `${window.location.pathname}${next}${window.location.hash}`);
+function urlEventId() {
+  return eventIdFromSearch(window.location.search);
+}
+
+function writeEventUrl(id, action) {
+  if (action === "none") return;
+  const url = `${window.location.pathname}${searchWithEventId(window.location.search, id)}${window.location.hash}`;
+  if (action === "push") {
+    history.pushState({ [DETAIL_STATE_KEY]: id }, "", url);
+    return;
+  }
+  // replace: an entry this page pushed stays marked as ours, so Back still closes the detail.
+  const state = id && isDetailEntry(history.state) ? { [DETAIL_STATE_KEY]: id } : null;
+  history.replaceState(state, "", url);
 }
 
 function revealExpandedRow() {
@@ -244,47 +312,77 @@ function revealExpandedRow() {
   board.querySelector(".event-row.is-expanded")?.scrollIntoView({ block: "nearest" });
 }
 
+function closeDialogQuietly() {
+  if (!detailDialog.open) return;
+  programmaticClose = true;
+  detailDialog.close();
+}
+
 function syncDetailTreatment() {
   const event = openEventId ? findFetchedEvent(openEventId) : null;
-  if (event && usesDesktopDetail(window.innerWidth)) {
+  if (event && currentTreatment() === "dialog") {
     populateDetail(event);
     if (!detailDialog.open) {
+      programmaticClose = false;
       detailDialog.showModal();
     }
     return;
   }
-
-  if (detailDialog.open) {
-    ignoreDetailClose = true;
-    detailDialog.close();
-    ignoreDetailClose = false;
-  }
+  closeDialogQuietly();
 }
 
-function openDetail(id) {
-  if (!id || id === openEventId) return;
+/** Drop an open detail that can't be shown: unknown id, or a row the visitor filtered away. */
+function reconcileDetail() {
+  if (!openEventId || currentTreatment() !== "none") return;
+  openEventId = null;
+  openedViaUrl = false;
+  writeEventUrl(null, urlEventId() ? "replace" : "none");
+}
+
+/** Focus the event's name button, or the result count when that row isn't on the board. */
+function returnFocus(id) {
+  const button = id ? nameButton(id) : null;
+  if (button) button.focus();
+  else resultCount.focus();
+}
+
+function openDetail(id, { viaUrl = false, writeHistory = true } = {}) {
+  if (!id) return;
+  if (id === openEventId) {
+    // Second activation of the opener toggles (section 6.13). A URL change to the same id is a no-op.
+    if (!viaUrl) closeDetail();
+    return;
+  }
   if (!findFetchedEvent(id)) return;
+  const action = historyActionForOpen(urlEventId(), id);
   openEventId = id;
-  syncEventQuery();
-  renderEvents(visibleEvents);
+  openedViaUrl = viaUrl;
+  if (writeHistory) writeEventUrl(id, action);
+  rerenderBoard(currentTreatment() === "row" ? id : null);
   syncDetailTreatment();
   revealExpandedRow();
 }
 
-function dismissDetail() {
-  if (!openEventId && !detailDialog.open) return;
-  openEventId = null;
-  syncEventQuery();
-  delete detailDialog.dataset.eventId;
-  renderEvents(visibleEvents);
-  if (detailDialog.open) {
-    ignoreDetailClose = true;
-    detailDialog.close();
-    ignoreDetailClose = false;
+function closeDetail({ writeHistory = true } = {}) {
+  const id = openEventId;
+  if (!id) {
+    closeDialogQuietly();
+    return;
   }
+  openEventId = null;
+  openedViaUrl = false;
+  delete detailDialog.dataset.eventId;
+  closeDialogQuietly();
+  renderEvents(visibleEvents);
+  if (writeHistory) {
+    const action = historyActionForClose(urlEventId(), history.state);
+    if (action === "back") history.back();
+    else writeEventUrl(null, action);
+  }
+  returnFocus(id);
 }
 
-async function refreshBoard() {
+async function refreshBoard({ userChange = false } = {}) {
   try {
     fetchedEvents = await loadEvents();
     const events = filterEvents(fetchedEvents, {
@@ -294,7 +392,11 @@ async function refreshBoard() {
       to: filterTo.value,
       today: todayISODate(),
     });
-    renderEvents(events);
+    // A filter change the visitor made can hide an open row; that closes it, never pops a dialog.
+    if (userChange) openedViaUrl = false;
+    visibleEvents = events;
+    reconcileDetail();
+    rerenderBoard();
     syncDetailTreatment();
   } catch (err) {
     console.error(err);
@@ -306,7 +408,7 @@ async function refreshBoard() {
 let debounceTimer;
 function scheduleRefresh() {
   clearTimeout(debounceTimer);
-  debounceTimer = setTimeout(refreshBoard, 180);
+  debounceTimer = setTimeout(() => refreshBoard({ userChange: true }), 180);
 }
 
 function defaultToDate(now = new Date()) {
@@ -324,7 +426,7 @@ function clearFilters() {
   filterQ.value = "";
   filterCategory.value = "All";
   applyDefaultDateRange();
-  refreshBoard();
+  refreshBoard({ userChange: true });
 }
 
 document.getElementById("clear-filters").addEventListener("click", clearFilters);
@@ -333,15 +435,19 @@ function setFormNote(message, kind) {
   if (!message) {
     formNote.hidden = true;
     formNote.textContent = "";
+    formNote.removeAttribute("role");
     delete formNote.dataset.kind;
     return;
   }
+  // Announce it: errors interrupt, success waits its turn.
+  formNote.setAttribute("role", kind === "error" ? "alert" : "status");
   formNote.hidden = false;
   formNote.dataset.kind = kind;
   formNote.textContent = message;
 }
 
 function openEventForm() {
+  formOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   form.reset();
   submitBtn.disabled = false;
   setFormNote("");
@@ -351,6 +457,13 @@ function openEventForm() {
 function closeEventForm() {
   dialog.close();
 }
+
+// Covers Cancel, the close button, and Esc. The empty-state opener is re-rendered, so fall back.
+dialog.addEventListener("close", () => {
+  const target = formOpener?.isConnected ? formOpener : openFormBtn;
+  formOpener = null;
+  target.focus();
+});
 
 openFormBtn.addEventListener("click", openEventForm);
 document.getElementById("close-form").addEventListener("click", closeEventForm);
@@ -363,25 +476,37 @@ board.addEventListener("click", (event) => {
     return;
   }
   if (target.closest(".detail-dismiss")) {
-    dismissDetail();
+    closeDetail();
     return;
   }
-  if (target.closest("a")) return;
+  const nameBtn = target.closest(".event-name-btn");
+  if (nameBtn) {
+    openDetail(nameBtn.dataset.eventId);
+    return;
+  }
+  // Mouse shortcut: a click elsewhere on a closed row opens it. Clicks inside the open detail,
+  // and on other links or buttons, do nothing here.
+  if (target.closest(".event-detail, a, button")) return;
   const row = target.closest(".event-row");
-  if (!row) return;
+  if (!row || row.dataset.eventId === openEventId) return;
   openDetail(row.dataset.eventId);
 });
 
-detailClose.addEventListener("click", () => {
-  detailDialog.close();
+detailClose.addEventListener("click", () => closeDetail());
+
+// A click on the backdrop lands on the dialog element itself; the sheet covers everything else.
+detailDialog.addEventListener("click", (event) => {
+  if (event.target === detailDialog) closeDetail();
 });
 
 detailDialog.addEventListener("close", () => {
-  if (ignoreDetailClose) return;
-  openEventId = null;
-  syncEventQuery();
-  delete detailDialog.dataset.eventId;
-  renderEvents(visibleEvents);
+  if (programmaticClose) {
+    programmaticClose = false;
+    return;
+  }
+  // A late event from a close the code made before reopening the dialog.
+  if (detailDialog.open) return;
+  closeDetail(); // the visitor pressed Esc
 });
 
 document.addEventListener("keydown", (event) => {
@@ -389,7 +514,18 @@ document.addEventListener("keydown", (event) => {
   if (detailDialog.open || dialog.open) return;
   if (event.target.closest("input, textarea, select")) return;
   event.preventDefault();
-  dismissDetail();
+  closeDetail();
+});
+
+window.addEventListener("popstate", () => {
+  const id = urlEventId();
+  if (id === openEventId) return;
+  if (!id) {
+    closeDetail({ writeHistory: false });
+    return;
+  }
+  openDetail(id, { viaUrl: true, writeHistory: false });
+  reconcileDetail();
 });
 
 let viewportTicket = 0;
@@ -400,8 +536,9 @@ function onViewportChange() {
     const desktop = usesDesktopDetail(window.innerWidth);
     if (desktop === detailDesktop) return;
     detailDesktop = desktop;
-    if (!openEventId) return;
-    renderEvents(visibleEvents);
+    const focusWasInDetail = detailDialog.contains(document.activeElement);
+    // The detail stays open and changes treatment; the URL doesn't change (section 6.13).
+    rerenderBoard(focusWasInDetail && currentTreatment() === "row" ? openEventId : null);
     syncDetailTreatment();
     if (!desktop) revealExpandedRow();
   });
@@ -414,11 +551,6 @@ form.addEventListener("submit", async (event) => {
   event.preventDefault();
   setFormNote("");
 
-  if (!SUBMISSION_URL) {
-    setFormNote("Submissions aren't connected yet.", "error");
-    return;
-  }
-
   const data = Object.fromEntries(new FormData(form).entries());
   submitBtn.disabled = true;
   try {
@@ -429,7 +561,7 @@ form.addEventListener("submit", async (event) => {
     });
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) {
-      setFormNote(payload.error || "Could not submit the event. Try again.", "error");
+      setFormNote(submissionErrorMessage(payload) || "Could not submit the event. Try again.", "error");
       return;
     }
     form.reset();
