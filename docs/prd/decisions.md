@@ -46,14 +46,14 @@ Format: **D-<n> (date): title.** Decision, who made it, consequences, and linked
 
 ## D-5 (2026-12-04): Phase 1 board parity details for `GET /api/events`
 
-**Decided by:** the Orchestrator, from the plan's Phase 1 goal ("the board behaves the same"). Raised by the front-end engineer.
+**Decided by:** the PM, from the plan's Phase 1 goal ("the board behaves the same"). Raised by the front-end owner.
 
 1. **`to` without `from`:** no lower bound, so past events up to `to` are included. That is what `filterEvents` does today. The client still sends `from=<local today>` only when neither bound is set.
 2. **Same-day order:** the server sorts by `event_date`, then `name`, then `id`. Today's same-day order is just year-file order. P1-QA-3 compares the order by date and treats events on the same day as an unordered set.
 
 ## D-4 (2026-12-04): Unicode normalization and near-duplicate hints
 
-**Status:** decided by the Orchestrator with the team lead, for Phase 1 (P1-API-1 and P1-API-4; `public/lib/duplicates.js`). The API engineer owns the implementation.
+**Status:** decided by the PM with the team lead, for Phase 1 (P1-API-1 and P1-API-4; `public/lib/duplicates.js`). The API owner owns the implementation.
 
 **Problem:** `findDuplicates` is exact match after trim, whitespace, and lowercase. That misses:
 - the same name with accents encoded differently (NFC vs NFD);
@@ -63,17 +63,17 @@ This affects human submissions today, and the bots' auto-post safety (bot QA fin
 
 **Decision:**
 1. Duplicate keys apply Unicode **NFKC** normalization (plus the existing trim, whitespace, and lowercase) before comparing. An NFC/NFD pair is then an **exact** match and returns 409, as today's rules intend.
-2. Add a **near-match signal** (`match: "near"`): for example, the same `eventDate` plus a punctuation-, year-, and stopword-insensitive name match, or the same registration host with a similar name. The API engineer proposes the exact rule in P1-API-1, and QA writes the fixtures.
+2. Add a **near-match signal** (`match: "near"`): for example, the same `eventDate` plus a punctuation-, year-, and stopword-insensitive name match, or the same registration host with a similar name. The API owner proposes the exact rule in P1-API-1, and QA writes the fixtures.
 3. A near match is **never a 409**. It is a "possible duplicate" hint shown to human reviewers (Phase 2 queue) and returned in moderation `duplicates[]`. The bots treat any near match as a failed or unknown check, so the event goes to human review, never auto-post.
 4. One implementation in `public/lib`, shared by the browser, the Worker, the bots, and the tests. No copies.
 
 ## D-3 (2026-12-04): Moderation API requirements for bot auto-post (P1-API-1, P1-API-6)
 
-**Status:** agreed between the Orchestrator and the bot team lead (bots mirror: `boardpost-agents` `docs/auto-post-architecture.md`, branch `bots/auto-post-spec`). The API engineer owns the contract shape and writes it into P1-API-1. The bot team lead and QA review the OpenAPI draft. Items 10 and 11 add scope beyond the plan and need product-owner confirmation.
+**Status:** agreed between the PM and the bot lead (bots mirror: `boardpost-agents` `docs/auto-post-architecture.md`, branch `bots/auto-post-spec`). The API owner owns the contract shape and writes it into P1-API-1. The bot lead and QA review the OpenAPI draft. Items 10 and 11 add scope beyond the plan and need product-owner confirmation.
 
 **Canonical names (use these everywhere):**
 - `BOT_PUBLISH_ENABLED`: the **boardpost Worker** var, the core kill switch.
-- `AUTO_POST_MODE`: the **bot-side** setting (off / dry run / on), owned by the bot team lead.
+- `AUTO_POST_MODE`: the **bot-side** setting (off / dry run / on), owned by the bot lead.
 
 These are two different switches. Auto-post happens only if both allow it. `AUTO_POST_ENABLED` is retired as a name.
 
@@ -86,12 +86,12 @@ These are two different switches. Auto-post happens only if both allow it. `AUTO
 
    `flagged=0` excludes rows the bot already flagged, so items do not loop.
 3. **Check results** use the enum `pass | fail | unknown`.
-4. **`POST /api/moderation/:id/publish`**: body `{actor: {version}, decision: "auto_post", criteria_version, reasons: [{code, result, detail}], evidence, expected_revision}`. **Exact-set rule:** the Worker holds a registry of required check codes per `criteria_version`, copied from the bots repo's criteria. The bot team lead signs off every change, and a new version means a new entry. Publish returns 422 unless:
+4. **`POST /api/moderation/:id/publish`**: body `{actor: {version}, decision: "auto_post", criteria_version, reasons: [{code, result, detail}], evidence, expected_revision}`. **Exact-set rule:** the Worker holds a registry of required check codes per `criteria_version`, copied from the bots repo's criteria. The bot lead signs off every change, and a new version means a new entry. Publish returns 422 unless:
    - `criteria_version` is in the registry, **and**
    - the set of `reasons[].code` equals that version's set exactly (none missing, duplicated, or extra), **and**
    - every `result` is `pass`.
 
-   An empty list or an unknown version returns 422. The refusal reason is logged in `moderation_log`. The bots apply the same `allChecksPass(checks, version)` rule in `decide()` and again just before publish. **Code list:** the draft for apc-1 rev 2 (boardpost-agents `24fb539`) is `AP-01` … `AP-22` (22 codes). It is frozen into the registry only after the product owner signs off on the criteria (checklist D24), and the bot team lead confirms it then.
+   An empty list or an unknown version returns 422. The refusal reason is logged in `moderation_log`. The bots apply the same `allChecksPass(checks, version)` rule in `decide()` and again just before publish. **Code list:** the draft for apc-1 rev 2 (boardpost-agents `24fb539`) is `AP-01` … `AP-22` (22 codes). It is frozen into the registry only after the product owner signs off on the criteria (checklist D24), and the bot lead confirms it then.
 5. **`POST /api/moderation/:id/reject`**: body `{actor: {version}, reason_codes: (spam|not_cycling|profanity|inappropriate)[], public_summary, reasons, evidence, criteria_version, expected_revision}`. The bot never auto-rejects for invalid input or a duplicate; those go to human review.
 6. **`POST /api/moderation/:id/flag`** (new, no status change): body `{actor: {version}, decision: "human_review" | "would_auto_post", criteria_version, expected_revision, payload}`. `payload` holds the failing checks, the model's assessment, page evidence, and suggested field fixes. The Phase 2 admin queue shows it.
 7. **Server rules for every mutation:**
@@ -115,10 +115,10 @@ These are two different switches. Auto-post happens only if both allow it. `AUTO
     *Needs product-owner confirmation.*
 11. **Admin unpublish:** `POST /api/moderation/:id/unpublish` (`published → cancelled`, admin token only, logged), so a bad auto-post can be reverted with no git commit before Phase 2's admin UI exists. *Needs product-owner confirmation.*
 14. **Daily publish ceiling (backs criteria AP-16):** the per-token limit for `publish` is a hard daily ceiling per bot identity, initially **5 per UTC day** for `bot:boardpost-review`. Over the ceiling, publish returns 429 `daily_publish_cap` and the attempt is logged. The bots also reserve slots on their side; this is the server backstop. Only the product owner changes the number.
-15. **Near-duplicate inputs (criteria AP-18):** the bots also read published same-date events through the public `GET /api/events?from=&to=` (P1-API-3). That endpoint treats `from` and `to` as **inclusive** dates, and `GET /api/moderation/pending` can always be paged through to the **full** pending set (no hard cap below it). `/api/events` may cap a response (the API engineer proposes 1000 rows with `truncated: true`). Any check that reads a `truncated: true` response treats it as `unknown`, so the event goes to human review.
+15. **Near-duplicate inputs (criteria AP-18):** the bots also read published same-date events through the public `GET /api/events?from=&to=` (P1-API-3). That endpoint treats `from` and `to` as **inclusive** dates, and `GET /api/moderation/pending` can always be paged through to the **full** pending set (no hard cap below it). `/api/events` may cap a response (the API owner proposes 1000 rows with `truncated: true`). Any check that reads a `truncated: true` response treats it as `unknown`, so the event goes to human review.
 
 16. **`lib_sha` in the body:** publish, reject and flag carry `lib_sha` as a top-level body field, so the server logs which boardpost `public/lib` commit the bot evaluated with.
-17. **Pending envelope:** `{items, next_cursor}`, with `limit` and `cursor` query params. The API engineer may adjust the names in the OpenAPI, and the bots' fake follows.
+17. **Pending envelope:** `{items, next_cursor}`, with `limit` and `cursor` query params. The API owner may adjust the names in the OpenAPI, and the bots' fake follows.
 
 12. **Until P1-API-6 exists:** the bots run behind a queue adapter (GitHub-issue backend plus an in-repo fake of this contract). On the issue flow, auto-post is **dry run only**. Real auto-post needs P1-API-6, `BOT_PUBLISH_ENABLED=true`, bot `AUTO_POST_MODE=on`, and product-owner sign-off on `docs/auto-post-criteria.md`.
 
@@ -152,7 +152,7 @@ These are two different switches. Auto-post happens only if both allow it. `AUTO
 
 ## D-2 (2026-12-04): Branch reconciliation order
 
-**Status:** proposed by the Orchestrator, awaiting product-owner approval to push and open PRs.
+**Status:** proposed by the PM, awaiting product-owner approval to push and open PRs.
 
 - Merge `cursor/filter-ui-submit-defaults` (event detail #8, monthly themes gallery #6) into the default branch first. It merges with no conflicts, and `npm test` passes (46/46).
 - Then merge `cursor/local-events`. Stacked on the first merge, it conflicts in two places, both trivial: `README.md` keeps both new sections, and `test/event-detail.test.js` keeps the `filter-ui` version, which is a strict superset (`public/lib/event-detail.js` is byte-identical on both branches). `npm test` then passes 65/65. The resolution goes on a new branch, `phase-0/P0-ORC-1-local-events`, cut from `origin/cursor/local-events`, so the `cursor/*` branch itself is not rewritten.
@@ -171,11 +171,11 @@ This extends the plan. Before this decision, `boardpost-review` only closed or l
   1. **Auto-reject:** spam, or not a cycling event (today's `auto_close` rules).
   2. **Human review:** plausible but not certain. Goes to the human queue with the bot's findings.
   3. **Auto-post:** meets every auto-post criterion. Published with no human step.
-- The auto-post criteria are an explicit, testable checklist (`docs/auto-post-criteria.md` in `boardpost-agents`, owned by the bot team lead). Any failed or uncertain check means human review. **The default is human review, never auto-post.**
+- The auto-post criteria are an explicit, testable checklist (`docs/auto-post-criteria.md` in `boardpost-agents`, owned by the bot lead). Any failed or uncertain check means human review. **The default is human review, never auto-post.**
 - **Auto-post is off until the product owner signs off on the criteria.** It ships behind a flag that defaults to off, or to a dry run that only reports what it would have posted.
 - The deciding logic (inputs to outcome plus reasons) is deterministic and unit-tested. The LLM gathers evidence (page fetch, cycling or spam judgment). It is not the final gate.
 - Validation and duplicate checks are imported from boardpost `public/lib`, never copied.
-- The bots target the Phase 1 moderation API (P1-API-6). Auto-post needs more from it than the plan lists: bot identity on publish, and reasons recorded in the audit log. The bot team lead and the Orchestrator agree these requirements, and the API engineer folds them into the P1-API-1 contract. See D-3 once agreed.
+- The bots target the Phase 1 moderation API (P1-API-6). Auto-post needs more from it than the plan lists: bot identity on publish, and reasons recorded in the audit log. The bot lead and the PM agree these requirements, and the API owner folds them into the P1-API-1 contract. See D-3 once agreed.
 - Bots are never deployed by agents. Deploys and Cursor-hosting changes go through the product owner.
 
 **Affects:** P1-API-1, P1-API-6, P1-ORC-1, P2-API-3 (audit log), P2-ORC-1.
