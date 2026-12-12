@@ -51,7 +51,7 @@ Do not reintroduce or reverse these unless the task says to. Each one marked *Pl
    - Search matches name or location, case-insensitive.
 6. A Register link renders only when `registrationUrl` is set.
 
-`npm start` (`server.js`) serves `public/` on port 3000. GitHub Pages publishes that same folder. There is no bundler.
+`npm start` (`server.js`) serves `public/` on port 3000. GitHub Pages publishes that same folder. There is no bundler. `server.js` is static only: the submit form fails there. To test submissions locally, run `npm run worker:dev -- --env dev` (site and `/api` on one origin, port 8787).
 
 ## Submit flow
 
@@ -139,7 +139,7 @@ Current list: Alleycat, Charity, Cycle Messenger, Cyclocross, Gravel, MTB, Other
 
 ```bash
 npm install
-npm start          # http://localhost:3000
+npm start          # http://localhost:3000 (static; submit doesn't work here)
 npm test
 npm run worker:dev # needs .dev.vars
 npm run worker:deploy
