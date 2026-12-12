@@ -16,9 +16,7 @@ describe("wrangler.jsonc environments", () => {
       const env = config.env?.[name];
       assert.ok(env, `env.${name} exists`);
       assert.ok(env.name && env.name !== config.name, "never deploys over the legacy Worker name");
-      for (const key of ["GITHUB_OWNER", "GITHUB_REPO", "ALLOWED_ORIGINS"]) {
-        assert.ok(String(env.vars?.[key] ?? "").trim(), `${name}.vars.${key}`);
-      }
+      assert.ok(String(env.vars?.ALLOWED_ORIGINS ?? "").trim(), `${name}.vars.ALLOWED_ORIGINS`);
       assert.equal(env.assets?.directory, "./public", "serves the site");
       for (const origin of env.vars.ALLOWED_ORIGINS.split(",")) {
         assert.match(origin.trim(), /^https:\/\/[^/]+$/, "https origins only, no localhost, no path");
@@ -26,18 +24,20 @@ describe("wrangler.jsonc environments", () => {
     });
   }
 
-  it("production requires GITHUB_TOKEN; staging does not under D20(b)", () => {
+  it("production has the GitHub repo vars it needs to open review issues", () => {
+    assert.equal(config.env.production.vars.GITHUB_OWNER, "brennankreiman");
+    assert.equal(config.env.production.vars.GITHUB_REPO, "boardpost");
+  });
+
+  it("production requires GITHUB_TOKEN; staging does not (submissions 503 until Phase 1)", () => {
     assert.ok(config.env.production.secrets?.required?.includes("GITHUB_TOKEN"));
     assert.equal(config.env.staging.secrets?.required?.includes("GITHUB_TOKEN") ?? false, false);
   });
 
   it("staging never opens issues in the production repo the review bots watch", () => {
-    const staging = config.env.staging.vars;
-    const production = config.env.production.vars;
-    assert.notEqual(
-      `${staging.GITHUB_OWNER}/${staging.GITHUB_REPO}`,
-      `${production.GITHUB_OWNER}/${production.GITHUB_REPO}`
-    );
+    // Empty repo vars: even with a token set by mistake, issue creation fails closed.
+    assert.equal(config.env.staging.vars.GITHUB_OWNER, "");
+    assert.equal(config.env.staging.vars.GITHUB_REPO, "");
   });
 });
 

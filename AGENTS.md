@@ -153,7 +153,15 @@ Node 18+. Wrangler 4. The Worker uses `nodejs_compat` because it imports the sha
 - Site: `https://brennankreiman.github.io/boardpost/`. Pages builds from GitHub Actions.
 - Worker: `boardpost-submissions` at `https://boardpost-submissions.brennankreiman.workers.dev`.
 - Allowed form origins: `http://localhost:3000`, `http://127.0.0.1:3000`, `https://brennankreiman.github.io`.
-- No custom `boardpost.*` domain yet. Adding one takes `public/CNAME`, the Pages custom-domain setting, DNS to `brennankreiman.github.io`, and that `https://` origin added to `ALLOWED_ORIGINS` followed by `npm run worker:deploy`.
+- No custom `boardpost.*` domain is live yet.
+
+**Planned, not deployed yet (Phase 0 cutover):** the site and API move to Workers on the Cloudflare zone `boardpost.app`.
+
+- Production: `https://boardpost.app`, served by Worker `boardpost-production` (`wrangler.jsonc` `env.production`).
+- Staging: `https://staging.boardpost.app`, served by Worker `boardpost-staging` (`env.staging`). Submissions on staging return 503 until Phase 1, because staging has no `GITHUB_TOKEN`.
+- Each env allows only its own origin. Neither has a `workers.dev` URL.
+- CI deploys both envs (`.github/workflows/deploy.yml`). Staging deploys on merge. Production deploys by manual promote.
+- The legacy `boardpost-submissions` Worker and GitHub Pages above stay as they are until cutover. The legacy Worker never gets a `boardpost.app` origin; `test/worker-config.test.js` guards this.
 
 ## When changing this
 

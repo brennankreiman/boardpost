@@ -27,6 +27,16 @@ describe("wrangler.jsonc legacy top level", () => {
   it("has no assets binding, which would 405 today's POST / form URL before the Worker runs", () => {
     assert.equal(config.assets, undefined);
   });
+
+  it("keeps exactly today's allowed origins and never gains a boardpost.app origin or route", () => {
+    assert.equal(
+      config.vars.ALLOWED_ORIGINS,
+      "http://localhost:3000,http://127.0.0.1:3000,https://brennankreiman.github.io"
+    );
+    assert.doesNotMatch(config.vars.ALLOWED_ORIGINS, /boardpost\.app/);
+    assert.equal(config.routes, undefined);
+    assert.equal(config.route, undefined);
+  });
 });
 
 describe("wrangler.jsonc static assets", () => {
@@ -75,3 +85,23 @@ describe("wrangler.jsonc static assets", () => {
     assert.match(ignore, /^\.DS_Store$/m);
   });
 });
+
+describe("wrangler.jsonc custom domains", () => {
+  const expected = {
+    staging: { host: "staging.boardpost.app", origin: "https://staging.boardpost.app" },
+    production: { host: "boardpost.app", origin: "https://boardpost.app" },
+  };
+
+  for (const [name, { host, origin }] of Object.entries(expected)) {
+    it(`${name} serves only ${host} as a custom domain`, () => {
+      const env = config.env[name];
+      assert.deepEqual(env.routes, [{ pattern: host, custom_domain: true }]);
+      assert.equal(env.workers_dev, false, "no second public workers.dev host");
+    });
+
+    it(`${name} allows only its own origin, ${origin}`, () => {
+      assert.equal(config.env[name].vars.ALLOWED_ORIGINS, origin);
+    });
+  }
+});
+
