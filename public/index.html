@@ -56,16 +56,16 @@
       </section>
 
       <section class="board-meta">
-        <p id="result-count">Loading events…</p>
+        <p id="result-count" role="status" tabindex="-1">Loading events…</p>
       </section>
 
-      <section class="board" id="board" aria-live="polite"></section>
+      <section class="board" id="board" aria-label="Events"></section>
     </main>
 
-    <dialog id="event-dialog" class="event-dialog">
+    <dialog id="event-dialog" class="event-dialog" aria-labelledby="event-form-title">
       <form id="event-form">
         <header>
-          <h2>Add an event</h2>
+          <h2 id="event-form-title">Add an event</h2>
           <button type="button" class="icon-close" id="close-form" aria-label="Close">×</button>
         </header>
 
@@ -142,6 +142,7 @@
           <div class="deadline" id="detail-deadline-wrap">
             <span class="meta-label">Register by</span>
             <div class="meta-value" id="detail-deadline"></div>
+            <span class="badge-warn" id="detail-closes-soon" hidden>Closes soon</span>
           </div>
           <div>
             <span class="meta-label">Cost</span>

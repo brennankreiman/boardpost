@@ -56,7 +56,7 @@ Do not reintroduce or reverse these unless the task says to. Each one marked *Pl
 ## Submit flow
 
 1. **Add an event** opens `<dialog id="event-dialog">`. Fields: name, event date, register-by date, cost, category, optional location, optional registration URL.
-2. `public/app.js` posts JSON to `SUBMISSION_URL`, currently `https://boardpost-submissions.brennankreiman.workers.dev`.
+2. `public/app.js` posts JSON to `SUBMISSION_URL` from `public/submission-endpoint.js`: the relative `api/submissions` on the staging and production Workers (same origin), and the legacy `https://boardpost-submissions.brennankreiman.workers.dev` only on `*.github.io` until Pages becomes the redirect stub at cutover.
 3. `worker/index.js` (`handleRequest`):
    - Allows only origins in `ALLOWED_ORIGINS` (`wrangler.jsonc`). Anything else is 403. Preflight from an allowed origin is 204.
    - Rejects a body over 8000 bytes (413) and non-JSON (400).

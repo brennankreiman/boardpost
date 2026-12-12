@@ -1,25 +1,4 @@
-.field textarea {
-  appearance: none;
-  width: 100%;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  padding: 0.75rem 0.9rem;
-  font: 500 0.98rem/1.45 var(--font-body);
-  color: var(--ink);
-  background: rgba(255, 255, 255, 0.72);
-  text-transform: none;
-  letter-spacing: 0;
-  resize: vertical;
-  min-height: 6.5rem;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, background 0.15s ease;
-}
-
-.field textarea:focus {
-  outline: none;
-  border-color: var(--lane);
-  background: #fff;
-  box-shadow: 0 0 0 3px rgba(200, 241, 53, 0.45);
-}
+/* Textarea styles live with the other fields in styles.css. */
 
 .event-row {
   cursor: pointer;
