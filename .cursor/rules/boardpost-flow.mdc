@@ -7,7 +7,9 @@ alwaysApply: true
 
 Read `AGENTS.md` before changing the board, the year files, or the submission Worker.
 
-- Static site in `public/`. No database, accounts, OAuth, or per-user quotas.
+**Platform migration in progress (see `docs/adr/0001-platform.md`):** boardpost is moving to a Cloudflare Worker + D1 platform under the boardpost Platform Plan. The rules below describe what is live now and still hold. Reverse a rule only in the phase that changes it, and update this file and `AGENTS.md` in that PR. Planned: Pages to Worker static assets (Phase 0), JSON in git to D1 and the issue queue to the moderation API (Phase 1), and accounts plus in-app admin (Phase 2). Stripe questions go to the product owner before any build.
+
+- Static site in `public/`. No database, accounts, OAuth, or per-user quotas. (Database planned for Phase 1, accounts for Phase 2. OAuth stays out of v1.)
 - Events live in `public/data/events/YYYY.json`. `index.json` lists those years ascending.
 - The browser fetches only the years `selectYears` picks, then filters with `filterEvents`.
 - Add an event posts to the Cloudflare Worker. The Worker opens a GitHub issue labeled `submission`. The event is not public until that JSON is merged into the year file.
