@@ -1,154 +1,374 @@
 openapi: 3.1.0
 info:
   title: boardpost API
-  version: 0.1.0-phase0
+  version: 1.0.0-phase1-draft
   description: |
-    Phase 0 contract (P0-API-1). It documents the submission endpoint **as it behaves today**
-    (`worker/index.js` `handleRequest`), moved to `/api/submissions` on the Worker's own origin.
-    Phase 0 does not change request or response bodies. The Phase 1 contract (P1-API-1)
-    replaces the internals with D1 and adds `GET /api/events` and the moderation API (decision D-3).
+    Phase 1 contract (P1-API-1), **draft for review. Nothing here is built yet.** The design
+    notes, open decisions, data migration, and task plan are in `docs/api/phase-1-contract.md`.
+    The schema is `migrations/0001_events.sql`. The Phase 0 contract for the GitHub-issue-only
+    submission endpoint is in git history.
 
-    Fields marked "lands with P0-ORC-1" exist on the open branches
-    `cursor/filter-ui-submit-defaults` (`description`, `moreInfoUrl`) and `cursor/local-events`
-    (`board: "local"`, `city`, `region`, local categories). They are accepted only after those
-    branches merge into the default branch.
-
-    Text rules: the validators trim every string before checking it. A whitespace-only value counts
-    as missing, and `minLength`/`maxLength` below apply to the trimmed value. Unknown body properties
-    are accepted and ignored: only the documented fields are copied into the record.
-
-    Validation rules are defined once in `public/lib` (`validate-submission.js`,
-    `validate-local-submission.js`, `event-detail.js`, `duplicates.js`). The limits below mirror
-    them for reviewers. If they disagree, the code in `public/lib` is the source of truth.
+    Conventions:
+    - JSON keys are camelCase everywhere: event fields, query results, and moderation bodies.
+    - Every 4xx and 5xx body is `{ "error": { "code", "message", "detail"?, "state"? } }`.
+      Clients branch on the HTTP status and `error.code`, never on `message`.
+    - Strings are trimmed before validation. A whitespace-only value counts as missing, and
+      length limits apply after trimming. Unknown body properties are ignored and never stored.
+    - Validation, categories, and duplicate detection run through the shared `public/lib`
+      modules (`validate-submission.js`, `categories.js`, `duplicates.js`). The limits below
+      mirror them. If they disagree, `public/lib` wins.
+    - Dates are `YYYY-MM-DD`. Timestamps are UTC ISO 8601 with milliseconds.
 servers:
-  - url: /
-    description: Same origin as the board (Worker static assets + API). Staging and production hosts come from P0-ORC-2.
-  - url: https://boardpost-submissions.brennankreiman.workers.dev
-    description: Legacy Worker. Accepts the same body at `POST /` until GitHub Pages retires (P0-API-2).
+  - url: https://boardpost.app
+  - url: https://staging.boardpost.app
+
+tags:
+  - name: public
+  - name: moderation
+    description: |
+      Service API for the review bot (`MODERATION_TOKEN`) and the product owner
+      (`MODERATION_ADMIN_TOKEN`, pending decision). Every call, including refused and
+      unauthenticated ones, is written to `moderation_log`.
 
 paths:
+  /api/events:
+    get:
+      tags: [public]
+      summary: Published events for a board and date range
+      description: |
+        Published events only, sorted by `eventDate`, then `name`, then `id` (D-5). `from` and `to`
+        are inclusive.
+        - Neither bound: `from` defaults to today in UTC. The board client always sends its own
+          local `from`.
+        - Only `to`: no lower bound, so past events up to `to` are included (filterEvents parity).
+        - Only `from`: no upper bound.
+
+        At most 1000 rows. When more match, the first 1000 by sort order are returned with
+        `truncated: true`. Readers that need completeness (the bots) treat that as `unknown`.
+      parameters:
+        - name: board
+          in: query
+          schema: { type: string, enum: [events], default: events }
+          description: Only `events` is served. `local` is on hold (D-8) and returns 400 `invalid_board`.
+        - name: sport
+          in: query
+          schema: { type: string, example: cycling }
+          description: Optional filter. Omitted means all sports. An unknown sport returns 400 `invalid_sport`.
+        - name: from
+          in: query
+          schema: { $ref: "#/components/schemas/IsoDate" }
+        - name: to
+          in: query
+          schema: { $ref: "#/components/schemas/IsoDate" }
+      responses:
+        "200":
+          description: Events plus truncation flag.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: "public, max-age=60, s-maxage=60" }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [events, truncated]
+                properties:
+                  events:
+                    type: array
+                    maxItems: 1000
+                    items: { $ref: "#/components/schemas/Event" }
+                  truncated: { type: boolean }
+        "400":
+          description: "`invalid_board`, `invalid_sport`, `invalid_date`, or `invalid_range` (from > to)."
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
   /api/submissions:
     options:
+      tags: [public]
       summary: CORS preflight
-      parameters:
-        - $ref: "#/components/parameters/Origin"
+      description: Only needed for cross-origin callers. The board posts same-origin.
       responses:
-        "204":
-          description: Origin is in `ALLOWED_ORIGINS`. Returns CORS headers.
-          headers:
-            Access-Control-Allow-Origin: { schema: { type: string } }
-            Access-Control-Allow-Methods: { schema: { type: string, const: "POST, OPTIONS" } }
-            Access-Control-Allow-Headers: { schema: { type: string, const: Content-Type } }
-        "403":
-          description: Origin is missing or not allowed. Empty body.
+        "204": { description: Origin allowed. }
+        "403": { description: Origin missing or not allowed. Empty body. }
     post:
+      tags: [public]
       summary: Submit an event for review
       description: |
-        Validates the body with the shared `public/lib` validators, rejects duplicates of
-        **published** events in the same year file (same normalized name + date, or same
-        normalized registration URL + date), assigns `id` (`evt-` + 8 hex) and
-        `source: "submission"`, and opens a GitHub issue labeled `submission`. The visitor never
-        sees the issue.
-
-        `Origin` is required and must be listed in the env's `ALLOWED_ORIGINS`. Browsers send it on
-        every POST, same-origin included, so each env lists its own origin.
-        Known gap closed in Phase 1 (P1-API-4): pending submissions are not part of the duplicate check.
-      parameters:
-        - $ref: "#/components/parameters/Origin"
+        1. Checks the origin against `ALLOWED_ORIGINS` (403 `origin_not_allowed`), the body size
+           (413 `too_large`, over 8000 bytes), and that the body is JSON (400 `invalid_json`).
+        2. Validates with `submissionIssues` (400 `invalid_submission`; `detail.issues` lists
+           every problem).
+        3. Rejects an exact duplicate of a **pending or published** event on the same board and
+           date (409 `duplicate`; same NFKC name key, or same registration URL key). A near match
+           never blocks; it is only a hint for reviewers.
+        4. Inserts a `pending` row in D1, then opens the GitHub review issue (dual-write, D-10).
+           D1 is the source of truth. If `GITHUB_TOKEN` is unset (staging) or GitHub fails, the
+           submission still succeeds and `githubIssueNumber` stays empty for a retry.
+        5. Returns 201 `{ ok: true }`. The response carries no issue URL or id.
       requestBody:
         required: true
         content:
           application/json:
-            schema:
-              description: |
-                `board: "local"` selects `LocalEventSubmission` (lands with P0-ORC-1). Any other
-                value, or no value, selects `EventSubmission`.
-              oneOf:
-                - $ref: "#/components/schemas/EventSubmission"
-                - $ref: "#/components/schemas/LocalEventSubmission"
+            schema: { $ref: "#/components/schemas/Submission" }
       responses:
         "201":
-          description: Accepted for review. The response has no issue URL or id.
+          description: Stored as pending.
           content:
             application/json:
               schema:
                 type: object
                 required: [ok]
-                additionalProperties: false
                 properties:
                   ok: { type: boolean, const: true }
-        "400":
-          description: Body is not JSON, or validation failed. `error` is the first problem found.
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "403":
-          description: Origin is missing or not in `ALLOWED_ORIGINS`.
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "405":
-          description: Method other than POST or OPTIONS.
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "409":
-          description: Duplicate of a published event (name + date, or registration URL + date).
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "413":
-          description: Body over 8000 bytes.
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
-        "502":
-          description: GitHub read or write failed.
-          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "400": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
         "503":
-          description: The `GITHUB_TOKEN` secret is not configured in this env.
+          description: "`unavailable`: the D1 write failed. (Today's 502 and 503 GitHub cases no longer reach the visitor.)"
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
+  /api/moderation/pending:
+    get:
+      tags: [moderation]
+      summary: Pending events, oldest first
+      security: [{ moderationToken: [] }, { adminToken: [] }]
+      parameters:
+        - name: board
+          in: query
+          schema: { type: string, enum: [events], default: events }
+        - name: flagged
+          in: query
+          description: "`0` = never flagged (the bot's queue). `1` = flagged. Omitted = both."
+          schema: { type: integer, enum: [0, 1] }
+        - name: editedSinceFlag
+          in: query
+          description: With `flagged=1`, only rows edited after their flag (D-3 item 18). A flag persists across edits.
+          schema: { type: integer, enum: [1] }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+        - name: cursor
+          in: query
+          description: Opaque `nextCursor` from the previous page. Paging always reaches the full pending set.
+          schema: { type: string }
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items:
+                    type: array
+                    items: { $ref: "#/components/schemas/PendingEvent" }
+                  nextCursor:
+                    type: [string, "null"]
+                    description: "`null` on the last page."
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /api/moderation/{id}/publish:
+    post:
+      tags: [moderation]
+      summary: Publish a pending event
+      description: |
+        **Bot token** (`decision: auto_post`):
+        - 403 `bot_publish_disabled` while `BOT_PUBLISH_ENABLED` is not `true`.
+        - 429 `daily_publish_cap` past 5 successful publishes per UTC day.
+        - Exact-set rule (D-3 item 4): 422 unless `criteriaVersion` is in the registry, the set
+          of `reasons[].code` equals that version's required set exactly, and every `result` is
+          `pass`. Codes: `checks_empty`, `criteria_unknown`, `checks_missing`, `checks_duplicate`,
+          `checks_unknown_code`, `checks_failed`. The registry ships empty, so bot publish is
+          impossible until the product owner signs off on the criteria.
+
+        **Admin token** (`decision: approve`, pending decision A): the human publish path until
+        the Phase 2 admin queue. The kill switch, ceiling, and exact-set rule do not apply.
+
+        Both re-run `submissionIssues` (422 `invalid_submission`) and `findDuplicates` against
+        other live rows (409 `duplicate`). The row stays pending. Sets `publishedBy` from the
+        token and `publishedAt`.
+      security: [{ moderationToken: [] }, { adminToken: [] }]
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PublishBody" }
+      responses:
+        "200": { $ref: "#/components/responses/MutationOk" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "412": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "428": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /api/moderation/{id}/reject:
+    post:
+      tags: [moderation]
+      summary: Reject a pending event
+      description: |
+        `pending → rejected`. The bot only auto-rejects for the listed `reasonCodes`. It never
+        rejects for invalid input or a duplicate; those go to human review through `flag`.
+      security: [{ moderationToken: [] }, { adminToken: [] }]
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/RejectBody" }
+      responses:
+        "200": { $ref: "#/components/responses/MutationOk" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "412": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "428": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /api/moderation/{id}/flag:
+    post:
+      tags: [moderation]
+      summary: Record findings for human review (no status change)
+      description: |
+        Only `pending` rows can be flagged. Sets the flag fields and keeps them across later edits
+        (D-3 item 18). A fallback flag after a refused publish uses Idempotency-Key
+        `<publish key>:flag` (a new key).
+      security: [{ moderationToken: [] }]
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/FlagBody" }
+      responses:
+        "200": { $ref: "#/components/responses/MutationOk" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "412": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "428": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /api/moderation/{id}/unpublish:
+    post:
+      tags: [moderation]
+      summary: Take a published event down (admin token only; pending decision B)
+      description: "`published → cancelled`, logged. Reverts a bad publish without a git commit."
+      security: [{ adminToken: [] }]
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [actor, expectedRevision, publicSummary]
+              properties:
+                actor: { $ref: "#/components/schemas/Actor" }
+                expectedRevision: { type: integer, minimum: 1 }
+                publicSummary: { type: string, minLength: 1, maxLength: 280 }
+      responses:
+        "200": { $ref: "#/components/responses/MutationOk" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "412": { $ref: "#/components/responses/Error" }
+        "428": { $ref: "#/components/responses/Error" }
+
   /api/{unknown}:
-    description: |
-      Any `/api` path other than `/api/submissions` (including bare `/api`), for every method. The
-      Worker runs first for `/api` and `/api/*`, so static assets and the HTML 404 page never answer here.
+    description: Any other `/api` path, any method. The Worker runs first for `/api` and `/api/*`.
     parameters:
       - name: unknown
         in: path
         required: true
         schema: { type: string }
     get:
-      summary: Unknown API route (GET)
       responses:
-        "404": { $ref: "#/components/responses/NotFound" }
-    head:
-      summary: Unknown API route (HEAD)
-      responses:
-        "404": { $ref: "#/components/responses/NotFound" }
-    post:
-      summary: Unknown API route (POST)
-      responses:
-        "404": { $ref: "#/components/responses/NotFound" }
-    put:
-      summary: Unknown API route (PUT)
-      responses:
-        "404": { $ref: "#/components/responses/NotFound" }
-    patch:
-      summary: Unknown API route (PATCH)
-      responses:
-        "404": { $ref: "#/components/responses/NotFound" }
-    delete:
-      summary: Unknown API route (DELETE)
-      responses:
-        "404": { $ref: "#/components/responses/NotFound" }
-    options:
-      summary: Unknown API route (OPTIONS)
-      responses:
-        "404": { $ref: "#/components/responses/NotFound" }
+        "404": { $ref: "#/components/responses/Error" }
 
 components:
-  responses:
-    NotFound:
-      description: Unknown API route.
-      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+  securitySchemes:
+    moderationToken:
+      type: http
+      scheme: bearer
+      description: "`MODERATION_TOKEN` Worker secret. Actor `bot:boardpost-review`. Scopes: list, flag, reject, publish."
+    adminToken:
+      type: http
+      scheme: bearer
+      description: "`MODERATION_ADMIN_TOKEN` Worker secret, held by the product owner (pending decisions A and B). Actor `admin:owner`."
 
   parameters:
-    Origin:
-      name: Origin
+    EventId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, pattern: "^evt-[0-9a-z-]{1,40}$" }
+    IdempotencyKey:
+      name: Idempotency-Key
       in: header
       required: true
-      schema: { type: string, format: uri }
+      description: |
+        Required on every moderation mutation (400 `idempotency_key_missing`). A repeat with the
+        same body replays the stored response, even if the row has changed since. A repeat with a
+        different body returns 422 `idempotency_key_reused`. Only 2xx, 409, 412, and 422 results are
+        stored, never 401, 403, 429, or 5xx. Keys are scoped per actor and kept 30 days.
+      schema: { type: string, minLength: 1, maxLength: 200 }
+
+  responses:
+    Error:
+      description: |
+        Error. Moderation mutations are checked in this fixed order (D-3 item 13):
+        1. 401 `unauthorized`
+        2. 400 `invalid_body` (malformed or missing `actor`) / 428 `revision_required`
+        3. Idempotency replay
+        4. 404 `not_found`
+        5. 403 `bot_publish_disabled` / `forbidden` (token lacks the scope)
+        6. 429 `rate_limited` / `daily_publish_cap`
+        7. 409 `not_pending` (`error.state` has the row's status and revision)
+        8. 412 `revision_mismatch` (`error.state` has the current revision)
+        9. 422 validation or checks (`invalid_submission`, `checks_*`, `criteria_unknown`, `idempotency_key_reused`)
+        10. 409 `duplicate` (`error.detail.duplicates`)
+
+        413 `too_large` applies before parsing (moderation body cap 256 KiB).
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    RateLimited:
+      description: 429 `rate_limited` (per token) or `daily_publish_cap`.
+      headers:
+        Retry-After: { schema: { type: integer }, required: true }
+      content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+    MutationOk:
+      description: Applied (or replayed). Returns the row after the change.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [event]
+            properties:
+              event: { $ref: "#/components/schemas/PendingEvent" }
 
   schemas:
     Error:
@@ -156,72 +376,204 @@ components:
       required: [error]
       properties:
         error:
-          type: string
-          description: Short, visitor-safe message.
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string, pattern: "^[a-z][a-z0-9_]*$" }
+            message: { type: string, description: Short and visitor-safe. }
+            detail: { type: object, additionalProperties: true }
+            state:
+              type: object
+              description: On 409 `not_pending` and 412.
+              properties:
+                status: { $ref: "#/components/schemas/Status" }
+                revision: { type: integer }
 
     IsoDate:
       type: string
       pattern: "^\\d{4}-\\d{2}-\\d{2}$"
-      description: Real calendar date `YYYY-MM-DD` (checked by `isISODate`).
-
     HttpUrl:
       type: string
+      maxLength: 2000
       pattern: "^[Hh][Tt][Tt][Pp][Ss]?://"
+    Status:
+      type: string
+      enum: [pending, published, rejected, cancelled]
 
-    DetailFields:
-      description: Optional detail fields. Lands with P0-ORC-1 (`public/lib/event-detail.js`).
+    Event:
+      description: Today's public event shape, plus `sport`. The board ignores fields it does not use.
       type: object
+      required: [id, sport, name, eventDate, registrationDeadline, cost, category, source]
       properties:
-        description:
+        id: { type: string, example: evt-0fefa948 }
+        sport: { type: string, example: cycling }
+        name: { type: string, maxLength: 120 }
+        eventDate: { $ref: "#/components/schemas/IsoDate" }
+        registrationDeadline: { $ref: "#/components/schemas/IsoDate" }
+        cost: { type: string, maxLength: 40, description: Free text (`cost_text`). }
+        category: { type: string, description: "One of the categories for `sport` (`public/lib/categories.js`)." }
+        location: { type: string, maxLength: 80 }
+        registrationUrl: { $ref: "#/components/schemas/HttpUrl" }
+        moreInfoUrl: { $ref: "#/components/schemas/HttpUrl" }
+        description: { type: string, maxLength: 600 }
+        source: { type: string, enum: [seed, submission] }
+      example:
+        id: evt-001
+        sport: cycling
+        name: Sea Otter Classic — Gran Fondo
+        eventDate: "2027-04-18"
+        registrationDeadline: "2027-04-01"
+        cost: "$95–$145"
+        category: Road
+        location: Monterey, CA
+        registrationUrl: https://www.seaotterclassic.com/
+        source: seed
+
+    Submission:
+      type: object
+      required: [name, eventDate, registrationDeadline, cost, category]
+      properties:
+        sport:
           type: string
-          maxLength: 600
-          description: Trimmed. Blank values are dropped.
-        moreInfoUrl:
-          $ref: "#/components/schemas/HttpUrl"
+          default: cycling
+          description: Must be a known sport (`public/lib/categories.js`). Omitted means `cycling`.
+        board:
+          type: string
+          enum: [events]
+          default: events
+          description: "`local` returns 400 `invalid_submission` while D-8 holds."
+        name: { type: string, minLength: 1, maxLength: 120 }
+        eventDate: { $ref: "#/components/schemas/IsoDate" }
+        registrationDeadline: { $ref: "#/components/schemas/IsoDate" }
+        cost: { type: string, minLength: 1, maxLength: 40 }
+        category: { type: string, description: "Must be in the categories for `sport`." }
+        location: { type: string, maxLength: 80 }
+        registrationUrl: { $ref: "#/components/schemas/HttpUrl" }
+        moreInfoUrl: { $ref: "#/components/schemas/HttpUrl" }
+        description: { type: string, maxLength: 600 }
 
-    EventSubmission:
-      description: Main board submission (`validate-submission.js`). `board` is absent or anything other than `"local"`.
-      allOf:
-        - $ref: "#/components/schemas/DetailFields"
-        - type: object
-          required: [name, eventDate, registrationDeadline, cost, category]
-          properties:
-            board:
-              type: string
-              not: { const: local }
-              description: Optional. Any value other than `"local"` (or no value) means the main board.
-            name: { type: string, minLength: 1, maxLength: 120 }
-            eventDate: { $ref: "#/components/schemas/IsoDate" }
-            registrationDeadline: { $ref: "#/components/schemas/IsoDate" }
-            cost:
-              type: string
-              minLength: 1
-              maxLength: 40
-              description: Free text today (for example "$35"). Becomes `cost_text`. Integer cents arrive with ticketing in Phase 5.
-            category:
-              type: string
-              enum: [Alleycat, Charity, Cycle Messenger, Cyclocross, Gravel, MTB, Other, Road, Track]
-              description: Source of truth is `public/lib/categories.js`.
-            location: { type: string, maxLength: 80 }
-            registrationUrl: { $ref: "#/components/schemas/HttpUrl" }
+    Duplicate:
+      type: object
+      required: [id, status, match]
+      properties:
+        id: { type: string }
+        status: { type: string, enum: [pending, published] }
+        match:
+          type: string
+          enum: [name, url, near]
+          description: "`near` is a hint only, never a 409 (D-4). Rules in docs/api/phase-1-contract.md."
 
-    LocalEventSubmission:
-      description: Local board submission (`validate-local-submission.js`). Lands with P0-ORC-1.
+    PendingEvent:
       allOf:
-        - $ref: "#/components/schemas/DetailFields"
+        - $ref: "#/components/schemas/Event"
         - type: object
-          required: [board, name, eventDate, registrationDeadline, cost, category, city]
+          required: [board, status, revision, submittedAt, updatedAt, duplicates]
           properties:
-            board: { type: string, const: local }
-            name: { type: string, minLength: 1, maxLength: 120 }
-            eventDate: { $ref: "#/components/schemas/IsoDate" }
-            registrationDeadline: { $ref: "#/components/schemas/IsoDate" }
-            cost: { type: string, minLength: 1, maxLength: 40 }
-            category:
-              type: string
-              enum: [Bike Swap, Group Ride, Social Gathering]
-              description: Source of truth is `public/lib/local-categories.js`.
-            city: { type: string, minLength: 1, maxLength: 80 }
-            region: { type: string, maxLength: 80 }
-            location: { type: string, maxLength: 80 }
-            registrationUrl: { $ref: "#/components/schemas/HttpUrl" }
+            board: { type: string, enum: [events, local] }
+            status: { $ref: "#/components/schemas/Status" }
+            revision: { type: integer, minimum: 1 }
+            submittedAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
+            publishedAt: { type: [string, "null"], format: date-time }
+            publishedBy: { type: [string, "null"], example: "bot:boardpost-review" }
+            flag:
+              type: [object, "null"]
+              properties:
+                flaggedAt: { type: string, format: date-time }
+                actor: { type: string }
+                decision: { type: string, enum: [human_review, would_auto_post] }
+                criteriaVersion: { type: string }
+                payload: { type: object, additionalProperties: true }
+            duplicates:
+              type: array
+              description: Over other pending and published rows. Never includes the row itself.
+              items: { $ref: "#/components/schemas/Duplicate" }
+
+    Actor:
+      type: object
+      required: [version]
+      description: Identity comes from the token. Any `type` or `id` sent here is ignored.
+      properties:
+        version: { type: string, maxLength: 80, example: boardpost-review@1.4.0 }
+
+    CheckResult:
+      type: object
+      required: [code, result]
+      properties:
+        code: { type: string, example: AP-01 }
+        result: { type: string, enum: [pass, fail, unknown] }
+        detail: { type: string, maxLength: 2000 }
+
+    Evidence:
+      type: object
+      description: Stored with the log entry. Pages over 64,000 characters must be cut by the caller (422 `evidence_too_large`).
+      properties:
+        pages:
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            required: [url, fetchedAt]
+            properties:
+              url: { $ref: "#/components/schemas/HttpUrl" }
+              fetchedAt: { type: string, format: date-time }
+              httpStatus: { type: integer }
+              text: { type: string, maxLength: 64000 }
+              truncated: { type: boolean }
+        model:
+          type: object
+          properties:
+            name: { type: string }
+            assessment: { type: string, maxLength: 4000 }
+      additionalProperties: true
+
+    MutationCommon:
+      type: object
+      required: [actor, expectedRevision]
+      properties:
+        actor: { $ref: "#/components/schemas/Actor" }
+        expectedRevision: { type: integer, minimum: 1, description: Missing returns 428. }
+        libSha: { type: string, pattern: "^[0-9a-f]{7,40}$", description: The boardpost public/lib commit the caller evaluated with. }
+
+    PublishBody:
+      allOf:
+        - $ref: "#/components/schemas/MutationCommon"
+        - type: object
+          required: [decision]
+          properties:
+            decision: { type: string, enum: [auto_post, approve], description: "`auto_post` for the bot token, `approve` for the admin token; any other pairing is 403 `forbidden`." }
+            criteriaVersion: { type: string, description: Required for `auto_post`. }
+            reasons: { type: array, items: { $ref: "#/components/schemas/CheckResult" } }
+            evidence: { $ref: "#/components/schemas/Evidence" }
+
+    RejectBody:
+      allOf:
+        - $ref: "#/components/schemas/MutationCommon"
+        - type: object
+          required: [reasonCodes, publicSummary]
+          properties:
+            reasonCodes:
+              type: array
+              minItems: 1
+              uniqueItems: true
+              items:
+                type: string
+                enum: [spam, off_topic, profanity, inappropriate]
+                description: "`off_topic` replaces the cycling-only `not_cycling` (D-7). `not_cycling` is accepted as an alias in v1 (pending decision D)."
+            publicSummary: { type: string, minLength: 1, maxLength: 280 }
+            reasons: { type: array, items: { $ref: "#/components/schemas/CheckResult" } }
+            evidence: { $ref: "#/components/schemas/Evidence" }
+            criteriaVersion: { type: string }
+
+    FlagBody:
+      allOf:
+        - $ref: "#/components/schemas/MutationCommon"
+        - type: object
+          required: [decision, criteriaVersion, payload]
+          properties:
+            decision: { type: string, enum: [human_review, would_auto_post] }
+            criteriaVersion: { type: string }
+            payload:
+              type: object
+              additionalProperties: true
+              description: Failing checks, model assessment, page evidence, suggested fixes. Shown in the Phase 2 queue (D-3 item 19 hides eligibility fields by default).
