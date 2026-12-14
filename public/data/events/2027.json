@@ -1,5 +1,27 @@
 [
   {
+    "id": "evt-0fefa948",
+    "name": "Grasshopper Adventure Series - Low Gap",
+    "eventDate": "2027-01-31",
+    "registrationDeadline": "2026-12-29",
+    "cost": "$155-200",
+    "registrationUrl": "https://www.grasshopperadventureseries.com/low-gap",
+    "category": "Gravel",
+    "location": "Ukiah, CA",
+    "source": "submission"
+  },
+  {
+    "id": "evt-18b91e01",
+    "name": "Stupor Bowl",
+    "eventDate": "2027-02-13",
+    "registrationDeadline": "2027-02-13",
+    "cost": "$25",
+    "registrationUrl": "https://www.stuporbowl.org",
+    "category": "Alleycat",
+    "location": "Minneapolis, MN",
+    "source": "submission"
+  },
+  {
     "id": "evt-005",
     "name": "AIDS/LifeCycle Training Ride — Golden Gate",
     "eventDate": "2027-03-22",
