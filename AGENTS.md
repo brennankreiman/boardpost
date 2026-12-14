@@ -75,7 +75,7 @@ Do not reintroduce or reverse these unless the task says to. Each one marked *Pl
 1. Copy the JSON from the issue into `public/data/events/YYYY.json`, using the year of `eventDate`.
 2. If that file is new, create it and add the year to `index.json` in ascending order.
 3. Open a pull request. `.github/workflows/test.yml` runs `npm test`.
-4. Merge to `cursor/cycling-events-board-mvp`. `.github/workflows/pages.yml` deploys `public/` to GitHub Pages. The Worker’s duplicate check reads that branch, so the new event blocks a repeat only after the merge.
+4. Merge to `cursor/cycling-events-board-mvp`. `.github/workflows/deploy.yml` deploys staging on every push there; production deploys only by manual promote. GitHub Pages is retired. The Worker’s duplicate check reads that branch, so the new event blocks a repeat only after the merge.
 
 `npm test` covers categories, date validation, year index vs files on disk, duplicates inside the files, filtering, year selection, and the Worker with a fake GitHub client.
 
@@ -132,7 +132,6 @@ Current list: Alleycat, Charity, Cycle Messenger, Cyclocross, Gravel, MTB, Other
 | `wrangler.jsonc` | Worker name, repo, and allowed origins |
 | `server.js` | Local static server |
 | `test/*.test.js` | `node:test` suites |
-| `.github/workflows/pages.yml` | Pages deploy on push to the default branch |
 | `.github/workflows/test.yml` | `npm test` on pull requests |
 
 ## Commands
