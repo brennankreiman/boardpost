@@ -83,7 +83,7 @@ describe("routeRequest", () => {
 describe("worker default export", () => {
   it("routes through routeRequest: unknown /api paths 404, other misses reach ASSETS", async () => {
     const env = { ASSETS: fakeAssets() };
-    const api = await worker.fetch(new Request(`${host}/api/events`), env);
+    const api = await worker.fetch(new Request(`${host}/api/nope`), env);
     assert.equal(api.status, 404);
     assert.deepEqual(await api.json(), { error: "Not found" });
 

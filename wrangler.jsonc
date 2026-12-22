@@ -28,6 +28,16 @@
     "dev": {
       "name": "boardpost-dev",
       "workers_dev": false,
+      // Local D1 only (`--local`); this ID names no real database. Apply migrations with
+      // npx wrangler d1 migrations apply DB --local --env dev
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "boardpost-dev",
+          "database_id": "00000000-0000-0000-0000-000000000000",
+          "migrations_dir": "migrations"
+        }
+      ],
       "assets": {
         "directory": "./public",
         "binding": "ASSETS",
@@ -50,6 +60,15 @@
     "staging": {
       "name": "boardpost-staging",
       "workers_dev": false,
+      // D1 event store (Phase 1). CI applies migrations/ to it before each deploy.
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "boardpost-staging",
+          "database_id": "24ea8dca-fae4-475b-8bd7-34ce7d8b3b80",
+          "migrations_dir": "migrations"
+        }
+      ],
       "routes": [{ "pattern": "staging.boardpost.app", "custom_domain": true }],
       "assets": {
         "directory": "./public",
@@ -74,6 +93,15 @@
     "production": {
       "name": "boardpost-production",
       "workers_dev": false,
+      // D1 event store (Phase 1). CI applies migrations/ to it before each deploy.
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "boardpost-production",
+          "database_id": "cd50a7da-1619-43eb-9847-6233bf471f85",
+          "migrations_dir": "migrations"
+        }
+      ],
       "routes": [{ "pattern": "boardpost.app", "custom_domain": true }],
       "assets": {
         "directory": "./public",
