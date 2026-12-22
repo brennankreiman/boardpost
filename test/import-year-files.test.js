@@ -54,16 +54,49 @@ describe("year-file import (0002)", () => {
   });
 });
 
+/**
+ * SQL with string literals, quoted identifiers, and comments blanked in one pass, so whichever
+ * starts first wins (a `--` inside a string is not a comment, and a quote inside a comment is
+ * not a string).
+ */
+function sqlCode(sql) {
+  return sql.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|\/\*[\s\S]*?\*\//g, (m) =>
+    m[0] === "'" ? "''" : m[0] === '"' ? '""' : " "
+  );
+}
+
+function destructive(sql) {
+  return /\b(DROP|RENAME)\b/i.test(sqlCode(sql));
+}
+
 describe("migrations stay additive", () => {
   for (const file of readdirSync(migrationsDir).filter((name) => name.endsWith(".sql"))) {
     it(`${file} has no DROP, ALTER ... DROP, or RENAME`, () => {
-      const code = readFileSync(path.join(migrationsDir, file), "utf8")
-        .replace(/--[^\n]*/g, "")
-        .replace(/'(?:[^']|'')*'/g, "''");
-      assert.doesNotMatch(code, /\bDROP\b/i);
-      assert.doesNotMatch(code, /\bRENAME\b/i);
+      assert.equal(destructive(readFileSync(path.join(migrationsDir, file), "utf8")), false);
     });
   }
+
+  it("catches destructive statements and ignores strings, identifiers, and comments", () => {
+    const url = "INSERT INTO events (registration_url) VALUES ('https://example.com/naccc--2027');";
+    for (const sql of [
+      `${url}\nDROP TABLE events;`,
+      "ALTER TABLE events DROP COLUMN city;",
+      "ALTER TABLE events RENAME TO old_events;",
+      "/* note */ DROP INDEX events_live_url_key;",
+      "-- don't\nDROP TABLE events;",
+    ]) {
+      assert.equal(destructive(sql), true, sql);
+    }
+    for (const sql of [
+      `${url}\nINSERT INTO events (name) VALUES ('Drop Bar Classic');`,
+      "SELECT 1; /* DROP */",
+      'CREATE TABLE t ("drop" TEXT);',
+      "-- don't DROP anything here\nSELECT 1;",
+      "INSERT INTO events (name) VALUES ('It''s a drop-in ride');",
+    ]) {
+      assert.equal(destructive(sql), false, sql);
+    }
+  });
 });
 
 describe("year files → D1 → GET /api/events", { skip: !hasSqlite && "node:sqlite is not available" }, () => {
