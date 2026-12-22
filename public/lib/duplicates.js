@@ -1,8 +1,9 @@
 const TRACKING_PARAMS = new Set(["gclid", "fbclid"]);
 
-/** Trim, collapse whitespace, and lowercase. */
+/** NFKC (D-4), then trim, collapse whitespace, and lowercase. Stored as D1 `name_key`. */
 export function normalizeName(name) {
   return String(name ?? "")
+    .normalize("NFKC")
     .trim()
     .replace(/\s+/g, " ")
     .toLowerCase();

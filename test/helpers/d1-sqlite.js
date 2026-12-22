@@ -19,9 +19,11 @@ try {
 
 export const hasSqlite = Boolean(sqlite);
 
-export function createD1() {
+/** @param {{ through?: string }} [options] apply migrations up to this prefix, e.g. "0001" (schema only). */
+export function createD1({ through } = {}) {
   const db = new sqlite.DatabaseSync(":memory:");
-  for (const file of readdirSync(migrationsDir).filter((name) => name.endsWith(".sql")).sort()) {
+  const files = readdirSync(migrationsDir).filter((name) => name.endsWith(".sql")).sort();
+  for (const file of files.filter((name) => !through || name.slice(0, through.length) <= through)) {
     db.exec(readFileSync(path.join(migrationsDir, file), "utf8"));
   }
 
