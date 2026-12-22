@@ -16,3 +16,10 @@ export const CATEGORIES = Object.freeze(
 export function listCategories() {
   return [...CATEGORIES];
 }
+
+/** Sports the API serves (D-7). Launch value only; per-sport category lists come with P1-API-4. */
+export const SPORTS = Object.freeze(["cycling"]);
+
+export function isKnownSport(sport) {
+  return SPORTS.includes(sport);
+}

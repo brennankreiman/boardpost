@@ -1,6 +1,6 @@
 # Phase 1 contract: D1 event store, public API, moderation API
 
-**Status:** draft for contract review (P1-API-1). Nothing in this document is built yet.
+**Status:** approved by the product owner on 2026-12-14 (decisions A–J in section 9, all as recommended). Built so far: the D1 bindings and the deploy job's migration step (section 5, D1 only) and `GET /api/events` (P1-API-3).
 **Artifacts:** `migrations/0001_events.sql` and `docs/api/openapi.yaml`.
 **Inputs:** `docs/prd/decisions.md`, items D-3, D-4, D-5, D-7, D-8, and D-10.
 
@@ -33,7 +33,10 @@ Verified locally with `wrangler d1 migrations apply --local` and test rows:
 - Exact name and URL duplicates fail on the unique indexes.
 - Rejecting a row frees the key.
 - Invalid `board`, uppercase `sport`, an inconsistent `published_at`, and a stored 403 replay are all refused.
-- The three hot queries use their indexes with no temporary sort: the event list, the pending queue, and the daily publish count.
+- Query plans (`EXPLAIN QUERY PLAN`):
+  - The event list reads its order from `events_board_status_date`, with no temporary sort, with or without `sport`, `from`, and `to`. `test/events-endpoint.test.js` checks this.
+  - The bot's pending queue (`flagged=0`) reads its order from `events_pending_queue`. With `flagged=1` or no `flagged` filter, SQLite sorts the matching pending rows in a temporary B-tree. That set is small (pending rows only), so this is accepted for Phase 1. If the queue grows, a later migration adds an index on `(status, board, created_at, id)`.
+  - The daily publish count uses the covering index `moderation_log_actor_action`.
 
 ## 3. Shared library changes (`public/lib`, one implementation each)
 
@@ -50,7 +53,7 @@ Verified locally with `wrangler d1 migrations apply --local` and test rows:
   - New `nearNameKey(name)` and `findNearDuplicates(candidate, others)`, per the near rule below.
   - `findDuplicates` keeps its return shape. The Worker stores `name_key = normalizeName(name)` and `url_key = normalizeUrl(registrationUrl)`.
 
-### Near-match rule (proposal, D-4 item 2)
+### Near-match rule (D-4 item 2, decision G)
 
 A near match is **only a hint**. It appears in moderation `duplicates[]` as `match: "near"`, is never a 409, and the bots send any event with a near match to human review.
 
@@ -85,13 +88,15 @@ Shared ticketing hosts (BikeReg, Eventbrite, RunSignup, and so on) only match un
 
     Staging therefore accepts submissions (201) in Phase 1 instead of returning 503.
 - **Moderation:**
-  - Fixed check order, replay rules, `error.code` values, and `Retry-After` as in D-3 item 13.
+  - Fixed check order, replay rules, `error.code` values, and `Retry-After` as in D-3 item 13, pinned in the OpenAPI `Error` response:
+    - Step 2 runs in this order: 413 `too_large`, 400 `idempotency_key_missing`, 400 `invalid_body`, 428 `revision_required`.
+    - Step 3 runs before the row is read. The same `Idempotency-Key` with a different body is always 422 `idempotency_key_reused`, even when the row is no longer pending, so it never becomes 409 `not_pending`. That 422 is not stored, and the key keeps its first response.
   - **Casing:** JSON is camelCase throughout (`expectedRevision`, `criteriaVersion`, `reasonCodes`, `publicSummary`, `libSha`, `nextCursor`). This settles D-3 item 20 to match what the bots already send. The pending envelope is `{items, nextCursor}`.
   - **Missing `actor`** returns 400 `invalid_body`.
   - **Extra fields** (`decision` on reject, `reasons` on flag, any unknown key) are ignored, not refused.
   - **Evidence:** at most 5 pages of ≤ 64,000 characters each. The whole body is capped at 256 KiB (413).
   - **Criteria registry:** `worker/moderation/criteria-registry.json`, a reviewed data file mapping `criteriaVersion` to the required check codes. It **ships empty (`{}`)**, so every bot publish returns 422 `criteria_unknown` until the product owner signs off on the criteria (D24) and the bot lead confirms the frozen code list in a PR.
-  - **Rate limits:** a Workers Rate Limiting binding per token, at 120 requests a minute per actor (proposal). Plus the publish ceiling: 5 bot publishes per UTC day, counted from `moderation_log`. Over either returns 429 with `Retry-After`.
+  - **Rate limits:** a Workers Rate Limiting binding per token, at 120 requests a minute per actor (decision H). Plus the publish ceiling: 5 bot publishes per UTC day, counted from `moderation_log`. Over either returns 429 with `Retry-After`.
   - **`BOT_PUBLISH_ENABLED`:** a Worker var, `"false"` in every env. Only the product owner changes it.
 
 ## 5. Deploy config and CI token scopes (for the product owner before the first Phase 1 deploy)
@@ -110,7 +115,9 @@ Shared ticketing hosts (BikeReg, Eventbrite, RunSignup, and so on) only match un
 "vars": { "BOT_PUBLISH_ENABLED": "false", ... }
 ```
 
-The local dev env gets a D1 binding used only with `--local`. The deploy job runs `npx wrangler d1 migrations apply DB --remote --env <env>` **before** `wrangler deploy --env <env>`. Migrations are additive and safe to apply ahead of the code.
+The local dev env gets a D1 binding used only with `--local` (`npx wrangler d1 migrations apply DB --local --env dev`).
+
+The first build PR adds only `d1_databases` and the migration step. The R2 binding, cron trigger, and `BOT_PUBLISH_ENABLED` var arrive with the tasks that use them (P1-API-5, P1-API-6), so the first deploy needs only the D1 scope. The deploy job runs `npx wrangler d1 migrations apply DB --remote --env <env>` **before** `wrangler deploy --env <env>`. Migrations are additive and safe to apply ahead of the code.
 
 **Token scopes.** Today's `CLOUDFLARE_API_TOKEN` deploys Workers and custom domains. For Phase 1, add:
 
@@ -163,15 +170,19 @@ Cron Triggers and the Rate Limiting binding are covered by the existing Workers 
 | Front end | `/api/events` client, the new error shape |
 | QA | D1 fake, contract tests from D-3 item 13, near-rule fixtures |
 
-## 9. Decisions for the product owner at contract review
+## 9. Product-owner decisions (contract review, 2026-12-14)
 
-- **A. Admin token publish and reject.** Phase 1 needs a human path to publish, because the year files are frozen and the bot is off. The proposal: `MODERATION_ADMIN_TOKEN` can call publish (`decision: approve`) and reject. Without it, nothing gets published until Phase 2.
+All approved as recommended.
+
+- **A. Admin token publish and reject.** `MODERATION_ADMIN_TOKEN` can publish (`decision: approve`) and reject. This is the human publish path until the Phase 2 admin queue.
 - **B. Admin unpublish** (D-3 item 11): `published → cancelled` with the admin token.
-- **C. Dual-write failure mode.** The submission succeeds when the GitHub issue fails, and a cron retries. The alternative is failing the submission.
-- **D. Reject reason `off_topic`** replaces cycling-only `not_cycling` (D-7). `not_cycling` would be accepted as an alias in v1. This needs bot lead sign-off.
-- **E. camelCase for all moderation JSON**, and the pending envelope `{items, nextCursor}`. The bots' fake follows.
-- **F. Resubmission after reject.** A rejected or cancelled row does not block the same event being submitted again. The alternative, blocking it for N days, needs a different index.
-- **G. Near-match rule** as written in section 3. QA writes the fixtures.
+- **C. Dual-write failure mode.** D1 is the commit point. The submission returns 201 even if the GitHub issue fails, and the nightly cron retries. Staging accepts submissions into its own D1.
+- **D. Reject reason `off_topic`** replaces cycling-only `not_cycling` (D-7). `not_cycling` stays accepted as a deprecated alias in v1. The bot side adapts when the bot team resumes.
+- **E. camelCase for all moderation JSON**, and the pending envelope `{items, nextCursor}`.
+- **F. Resubmission after reject.** A rejected or cancelled row does not block the same event being submitted again.
+- **G. Near-match rule** N1 and N2 as written in section 3: a hint only, never a 409. QA writes the fixtures.
 - **H. Limits:** 1000-row cap on `/api/events`, 60 s cache, 120 req/min per moderation token, 5 bot publishes per UTC day, 30-day idempotency retention, 256 KiB moderation body cap.
-- **I. Token scopes:** add D1 Edit to `CLOUDFLARE_API_TOKEN` before the first Phase 1 merge, and R2 if the first staging deploy needs it.
-- **J. Data freeze date** for the year files (section 6, step 3).
+- **I. Token scopes:** the product owner adds D1 Edit to `CLOUDFLARE_API_TOKEN` before the first Phase 1 merge, and R2 if a later deploy needs it.
+- **J. Data freeze:** the year files freeze when the import migration (`0002`) merges. Data-only PRs continue until then.
+
+Dual-write to GitHub issues stays until the Phase 2 admin queue ships.

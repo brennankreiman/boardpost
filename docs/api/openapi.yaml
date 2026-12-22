@@ -1,10 +1,11 @@
 openapi: 3.1.0
 info:
   title: boardpost API
-  version: 1.0.0-phase1-draft
+  version: 1.0.0-phase1
   description: |
-    Phase 1 contract (P1-API-1), **draft for review. Nothing here is built yet.** The design
-    notes, open decisions, data migration, and task plan are in `docs/api/phase-1-contract.md`.
+    Phase 1 contract (P1-API-1), approved by the product owner on 2026-12-14 (decisions A–J).
+    Built so far: `GET /api/events` (P1-API-3). The rest is built in later Phase 1 PRs. The design
+    notes, decisions, data migration, and task plan are in `docs/api/phase-1-contract.md`.
     The schema is `migrations/0001_events.sql`. The Phase 0 contract for the GitHub-issue-only
     submission endpoint is in git history.
 
@@ -27,7 +28,7 @@ tags:
   - name: moderation
     description: |
       Service API for the review bot (`MODERATION_TOKEN`) and the product owner
-      (`MODERATION_ADMIN_TOKEN`, pending decision). Every call, including refused and
+      (`MODERATION_ADMIN_TOKEN`, decisions A and B). Every call, including refused and
       unauthenticated ones, is written to `moderation_log`.
 
 paths:
@@ -185,7 +186,7 @@ paths:
           `checks_unknown_code`, `checks_failed`. The registry ships empty, so bot publish is
           impossible until the product owner signs off on the criteria.
 
-        **Admin token** (`decision: approve`, pending decision A): the human publish path until
+        **Admin token** (`decision: approve`, decision A): the human publish path until
         the Phase 2 admin queue. The kill switch, ceiling, and exact-set rule do not apply.
 
         Both re-run `submissionIssues` (422 `invalid_submission`) and `findDuplicates` against
@@ -262,17 +263,23 @@ paths:
         "200": { $ref: "#/components/responses/MutationOk" }
         "400": { $ref: "#/components/responses/Error" }
         "401": { $ref: "#/components/responses/Error" }
+        "403":
+          description: "`forbidden`: the admin token has no flag scope."
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "412": { $ref: "#/components/responses/Error" }
         "413": { $ref: "#/components/responses/Error" }
+        "422":
+          description: "`idempotency_key_reused` or `evidence_too_large`."
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "428": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/RateLimited" }
 
   /api/moderation/{id}/unpublish:
     post:
       tags: [moderation]
-      summary: Take a published event down (admin token only; pending decision B)
+      summary: Take a published event down (admin token only; decision B)
       description: "`published → cancelled`, logged. Reverts a bad publish without a git commit."
       security: [{ adminToken: [] }]
       parameters:
@@ -297,7 +304,12 @@ paths:
         "404": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "412": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "422":
+          description: "`idempotency_key_reused`."
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "428": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
 
   /api/{unknown}:
     description: Any other `/api` path, any method. The Worker runs first for `/api` and `/api/*`.
@@ -319,7 +331,7 @@ components:
     adminToken:
       type: http
       scheme: bearer
-      description: "`MODERATION_ADMIN_TOKEN` Worker secret, held by the product owner (pending decisions A and B). Actor `admin:owner`."
+      description: "`MODERATION_ADMIN_TOKEN` Worker secret, held by the product owner (decisions A and B). Actor `admin:owner`. Scopes: list, publish (`approve`), reject, unpublish. Not flag."
 
   parameters:
     EventId:
@@ -332,28 +344,35 @@ components:
       in: header
       required: true
       description: |
-        Required on every moderation mutation (400 `idempotency_key_missing`). A repeat with the
-        same body replays the stored response, even if the row has changed since. A repeat with a
-        different body returns 422 `idempotency_key_reused`. Only 2xx, 409, 412, and 422 results are
-        stored, never 401, 403, 429, or 5xx. Keys are scoped per actor and kept 30 days.
+        Required on every moderation mutation (400 `idempotency_key_missing`, also for an empty
+        or over-long key). A repeat with the same body replays the stored response, even if the
+        row has changed since. A repeat with a different body returns 422 `idempotency_key_reused`
+        at the replay step, before the row is read, whatever the row's state (so never 409
+        `not_pending`); that 422 is not stored and the key keeps its first response. Only 2xx,
+        409, 412, and 422 results are stored, never 400, 401, 403, 404, 413, 428, 429, or 5xx.
+        Keys are scoped per actor and kept 30 days.
       schema: { type: string, minLength: 1, maxLength: 200 }
 
   responses:
     Error:
       description: |
-        Error. Moderation mutations are checked in this fixed order (D-3 item 13):
+        Error. Moderation mutations are checked in this fixed order (D-3 item 13). The first
+        failing check answers:
         1. 401 `unauthorized`
-        2. 400 `invalid_body` (malformed or missing `actor`) / 428 `revision_required`
-        3. Idempotency replay
+        2. Request shape, in this order: 413 `too_large` (body over 256 KiB, before parsing),
+           400 `idempotency_key_missing`, 400 `invalid_body` (malformed JSON or missing `actor`),
+           428 `revision_required`
+        3. Idempotency, before the row is read: same key and same body replays the stored
+           response; same key and a different body is 422 `idempotency_key_reused`, whatever the
+           row's state (never 409 `not_pending`)
         4. 404 `not_found`
         5. 403 `bot_publish_disabled` / `forbidden` (token lacks the scope)
         6. 429 `rate_limited` / `daily_publish_cap`
         7. 409 `not_pending` (`error.state` has the row's status and revision)
         8. 412 `revision_mismatch` (`error.state` has the current revision)
-        9. 422 validation or checks (`invalid_submission`, `checks_*`, `criteria_unknown`, `idempotency_key_reused`)
+        9. 422 validation or checks (`invalid_submission`, `evidence_too_large`, `checks_*`,
+           `criteria_unknown`)
         10. 409 `duplicate` (`error.detail.duplicates`)
-
-        413 `too_large` applies before parsing (moderation body cap 256 KiB).
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     RateLimited:
       description: 429 `rate_limited` (per token) or `daily_publish_cap`.
@@ -558,8 +577,11 @@ components:
               uniqueItems: true
               items:
                 type: string
-                enum: [spam, off_topic, profanity, inappropriate]
-                description: "`off_topic` replaces the cycling-only `not_cycling` (D-7). `not_cycling` is accepted as an alias in v1 (pending decision D)."
+                enum: [spam, off_topic, profanity, inappropriate, not_cycling]
+                description: |
+                  `off_topic` replaces the cycling-only `not_cycling` (D-7, decision D).
+                  **`not_cycling` is deprecated:** accepted in v1 as an alias, stored and logged as
+                  `off_topic`. New callers send `off_topic`.
             publicSummary: { type: string, minLength: 1, maxLength: 280 }
             reasons: { type: array, items: { $ref: "#/components/schemas/CheckResult" } }
             evidence: { $ref: "#/components/schemas/Evidence" }

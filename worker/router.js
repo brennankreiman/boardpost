@@ -15,7 +15,10 @@ export const API_PREFIX = "/api/";
 /**
  * @param {Request} request
  * @param {object} env Worker env. `env.ASSETS` is the static-assets binding (absent on the legacy Worker).
- * @param {{ submissions: (request: Request, env: object) => Promise<Response> }} handlers
+ * @param {{
+ *   submissions: (request: Request, env: object) => Promise<Response>,
+ *   events?: (request: Request, env: object) => Promise<Response>,
+ * }} handlers
  */
 export async function routeRequest(request, env, handlers) {
   // No assets binding: the legacy top-level boardpost-submissions Worker. Its behavior stays
@@ -31,6 +34,10 @@ export async function routeRequest(request, env, handlers) {
 
   if (pathname === "/api/submissions") {
     return handlers.submissions(request, env);
+  }
+
+  if (pathname === "/api/events" && handlers.events) {
+    return handlers.events(request, env);
   }
 
   if (pathname.startsWith(API_PREFIX) || pathname === "/api") {
