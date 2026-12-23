@@ -33,7 +33,9 @@ tags:
       Service API for the review bot (`MODERATION_TOKEN`) and the product owner
       (`MODERATION_ADMIN_TOKEN`, decisions A and B). Every call, including refused and
       unauthenticated ones, is written to `moderation_log` (unauthenticated calls with actor
-      `unauthenticated` and no body fields). A wrong method is 405 `method_not_allowed`; an
+      `unauthenticated` and no body fields; those rows share one rate-limit bucket of 120 a
+      minute, and past it a call is still refused but not logged). Fields an action does not
+      take (for example `reasons` or `evidence` on flag and unpublish) are ignored, not validated. A wrong method is 405 `method_not_allowed`; an
       unknown `/api/moderation/*` path is 404 `not_found`. Responses are `Cache-Control: no-store`.
 
 paths:
@@ -222,8 +224,10 @@ paths:
           `checks_failed` (`error.detail.codes` names the codes). The registry
           (`worker/moderation/criteria-registry.json`, `{"<criteriaVersion>": ["AP-01", ...]}`)
           ships empty, so bot publish is impossible until the product owner signs off on the criteria.
-        - The daily ceiling counts distinct events the bot published (200) since 00:00 UTC, so a
-          replay never counts twice. `Retry-After` is the seconds until the next UTC day.
+        - The daily ceiling counts events with `publishedBy` = the bot and `publishedAt` since
+          00:00 UTC (a replay never counts; a later unpublish still does). The same condition
+          guards the publish write, so concurrent publishes cannot overshoot. `Retry-After` is the
+          seconds until the next UTC day.
 
         **Admin token** (`decision: approve`, decision A): the human publish path until
         the Phase 2 admin queue. The kill switch, ceiling, and exact-set rule do not apply.
@@ -232,7 +236,9 @@ paths:
         against other live rows, with keys recomputed by `public/lib/duplicates.js` (409
         `duplicate`). The row stays pending. Sets `publishedBy` from the token and `publishedAt`.
         Status changes do not bump `revision` or `updatedAt`. Every write is guarded on status and
-        revision, so a concurrent change answers 409 or 412 instead of being overwritten.
+        revision, so a concurrent change answers 409 or 412 instead of being overwritten. The write,
+        its `moderation_log` row, and its replay record commit in one D1 batch (one transaction):
+        if the log cannot be written, nothing changes and the call answers 503.
       security: [{ moderationToken: [] }, { adminToken: [] }]
       parameters:
         - $ref: "#/components/parameters/EventId"

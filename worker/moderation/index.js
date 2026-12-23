@@ -46,6 +46,13 @@ const LOG_SQL =
   "INSERT INTO moderation_log (event_id, actor, actor_version, action, decision, reason_codes_json, reasons_json, " +
   "criteria_version, idempotency_key, revision, lib_sha, result_status, error_code, request_id, public_summary, evidence_json) " +
   "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)";
+const LOG_COLUMNS =
+  "event_id, actor, actor_version, action, decision, reason_codes_json, reasons_json, criteria_version, " +
+  "idempotency_key, revision, lib_sha, result_status, error_code, request_id, public_summary, evidence_json";
+// Inside the commit batch: written only when the preceding statement changed exactly one row.
+const LOG_IF_CHANGED_SQL = `INSERT INTO moderation_log (${LOG_COLUMNS}) SELECT ${Array(16).fill("?").join(", ")} WHERE changes() = 1`;
+const STORE_IF_CHANGED_SQL =
+  "INSERT OR IGNORE INTO idempotency_keys (actor, key, request_hash, response_status, response_body) SELECT ?, ?, ?, ?, ? WHERE changes() = 1";
 const STORE_SQL =
   "INSERT OR IGNORE INTO idempotency_keys (actor, key, request_hash, response_status, response_body) VALUES (?, ?, ?, ?, ?)";
 
@@ -73,7 +80,13 @@ export async function handleModeration(request, env, { now = () => new Date(), r
   try {
     // 1. Authentication. Unauthenticated calls are logged with no body fields.
     const actor = await actorFor(request, env);
-    if (!actor) return await finish(call, errorResponse(401, "unauthorized", "A valid moderation token is required.", { "WWW-Authenticate": "Bearer" }));
+    if (!actor) {
+      const refused = errorResponse(401, "unauthorized", "A valid moderation token is required.", { "WWW-Authenticate": "Bearer" });
+      // Unauthenticated log rows share one limiter bucket, so a flood cannot grow the log
+      // without bound. Past the limit the call is still refused, just not logged.
+      if (!(await limiterAllows(env, "unauthenticated"))) return refused;
+      return await finish(call, refused);
+    }
     call.actor = actor;
     call.log.actor = actor;
 
@@ -294,7 +307,7 @@ async function decide(call, body, id, attempt) {
       return finish(call, errorResponse(422, "invalid_submission", issues[0], {}, { detail: { issues } }));
     }
   }
-  const evidence = evidenceProblem(body);
+  const evidence = evidenceProblem(action, body);
   if (evidence) return finish(call, errorResponse(422, evidence.code, evidence.message));
   if (action === "publish" && isBot) {
     const checks = exactSetProblem(body, call.registry);
@@ -312,46 +325,78 @@ async function decide(call, body, id, attempt) {
     }
   }
 
-  // The write, guarded on status and revision so a concurrent change cannot be overwritten.
-  const changes = await applyChange(call, row, body);
-  if (changes !== 1) {
-    if (attempt === 0) return decide(call, body, id, 1);
-    return finish(call, errorResponse(409, "not_pending", "The event changed while this call ran.", {}, { state }));
+  // The write. The UPDATE (guarded on status and revision, and for a bot publish on the daily
+  // cap), its log row, and its replay record go in one D1 batch, which is one transaction: the
+  // log and replay rows are written only if the UPDATE changed the row (changes() = 1), and if
+  // any statement fails nothing is written and the call answers 503. No unaudited change.
+  const committed = await commit(call, row, body);
+  if (committed) return committed;
+
+  const current = await readRow(call.db, row.id);
+  const unchanged = current && current.status === row.status && current.revision === row.revision;
+  if (unchanged && action === "publish" && isBot) return finish(call, dailyCapResponse(call.now()));
+  if (attempt === 0) return decide(call, body, id, 1);
+  return finish(call, errorResponse(409, "not_pending", "The event changed while this call ran.", {}, { state }));
+}
+
+/** Runs the batch. Returns the 200 response, or null when the guarded UPDATE changed nothing. */
+async function commit(call, row, body) {
+  const { action } = call.route;
+  const now = call.now();
+  const stamp = now.toISOString();
+  const guard = "WHERE id = ? AND status = ? AND revision = ?";
+  const guardBinds = [row.id, REQUIRED_STATUS[action], body.expectedRevision];
+  // updated_at tracks field edits (editedSinceFlag); status changes and flags leave it alone.
+  let update;
+  let after;
+  if (action === "publish") {
+    const capped = call.actor === BOT_ACTOR;
+    update = call.db
+      .prepare(
+        `UPDATE events SET status = 'published', published_by = ?, published_at = ? ${guard}` +
+          (capped ? ` AND ${CAP_COUNT_SQL} < ?` : "")
+      )
+      .bind(call.actor, stamp, ...guardBinds, ...(capped ? [BOT_ACTOR, dayStartOf(now), DAILY_BOT_PUBLISH_CAP] : []));
+    after = { ...row, status: "published", published_by: call.actor, published_at: stamp };
+  } else if (action === "reject") {
+    update = call.db.prepare(`UPDATE events SET status = 'rejected' ${guard}`).bind(...guardBinds);
+    after = { ...row, status: "rejected" };
+  } else if (action === "unpublish") {
+    update = call.db.prepare(`UPDATE events SET status = 'cancelled' ${guard}`).bind(...guardBinds);
+    after = { ...row, status: "cancelled" };
+  } else {
+    const payload = JSON.stringify(body.payload);
+    update = call.db
+      .prepare(
+        `UPDATE events SET flagged_at = ?, flag_actor = ?, flag_decision = ?, flag_criteria_version = ?, flag_payload_json = ? ${guard}`
+      )
+      .bind(stamp, call.actor, body.decision, body.criteriaVersion, payload, ...guardBinds);
+    after = {
+      ...row,
+      flagged_at: stamp,
+      flag_actor: call.actor,
+      flag_decision: body.decision,
+      flag_criteria_version: body.criteriaVersion,
+      flag_payload_json: payload,
+    };
   }
 
-  const updated = await readRow(call.db, row.id);
-  const live = await liveRowsByDate(call.db, updated.board, [updated.event_date]);
-  const event = toPendingEvent(updated, duplicatesFor(updated, live.get(updated.event_date) ?? []));
-  return finish(call, jsonResponse(200, { event }));
+  // duplicates[] is over other rows, so it can be computed before the write.
+  const live = await liveRowsByDate(call.db, row.board, [row.event_date]);
+  const response = jsonResponse(200, { event: toPendingEvent(after, duplicatesFor(after, live.get(row.event_date) ?? [])) });
+  const text = await response.clone().text();
+
+  const results = await call.db.batch([
+    update,
+    call.db.prepare(LOG_IF_CHANGED_SQL).bind(...logBinds(call, 200, null)),
+    call.db.prepare(STORE_IF_CHANGED_SQL).bind(call.actor, call.store.key, call.store.hash, 200, text),
+  ]);
+  if ((results[0]?.meta?.changes ?? 0) !== 1) return null;
+  return response;
 }
 
 async function readRow(db, id) {
   return db.prepare(`SELECT ${ROW_COLUMNS} FROM events WHERE id = ?`).bind(id).first();
-}
-
-async function applyChange(call, row, body) {
-  const { action } = call.route;
-  const guard = `WHERE id = ? AND status = ? AND revision = ?`;
-  const guardBinds = [row.id, REQUIRED_STATUS[action], body.expectedRevision];
-  // updated_at tracks field edits (editedSinceFlag); status changes and flags leave it alone.
-  let statement;
-  if (action === "publish") {
-    statement = call.db
-      .prepare(`UPDATE events SET status = 'published', published_by = ?, published_at = ? ${guard}`)
-      .bind(call.actor, call.now().toISOString(), ...guardBinds);
-  } else if (action === "reject") {
-    statement = call.db.prepare(`UPDATE events SET status = 'rejected' ${guard}`).bind(...guardBinds);
-  } else if (action === "unpublish") {
-    statement = call.db.prepare(`UPDATE events SET status = 'cancelled' ${guard}`).bind(...guardBinds);
-  } else {
-    statement = call.db
-      .prepare(
-        `UPDATE events SET flagged_at = ?, flag_actor = ?, flag_decision = ?, flag_criteria_version = ?, flag_payload_json = ? ${guard}`
-      )
-      .bind(call.now().toISOString(), call.actor, body.decision, body.criteriaVersion, JSON.stringify(body.payload), ...guardBinds);
-  }
-  const result = await statement.run();
-  return result?.meta?.changes ?? 0;
 }
 
 /** The row in the shape submissionIssues checks (publish re-runs today's validation). */
@@ -372,27 +417,38 @@ function rowAsSubmission(row) {
   return body;
 }
 
+async function limiterAllows(env, key) {
+  const limiter = env?.MODERATION_RATE_LIMITER;
+  if (!limiter?.limit) return true;
+  const { success } = await limiter.limit({ key });
+  return success;
+}
+
 async function rateLimited(call) {
-  const limiter = call.env.MODERATION_RATE_LIMITER;
-  if (!limiter?.limit) return null;
-  const { success } = await limiter.limit({ key: call.actor });
-  if (success) return null;
+  if (await limiterAllows(call.env, call.actor)) return null;
   return errorResponse(429, "rate_limited", "Too many requests for this token.", {
     "Retry-After": String(RATE_LIMIT_RETRY_AFTER_SECONDS),
   });
 }
 
+// Bot publishes today: events the bot published since 00:00 UTC, counted from the rows themselves,
+// so a replay never counts and a later unpublish (which keeps published_at) still does. The same
+// condition guards the publish UPDATE, so concurrent publishes cannot overshoot the cap.
+const CAP_COUNT_SQL = "(SELECT COUNT(*) FROM events WHERE published_by = ? AND published_at >= ?)";
+
+function dayStartOf(now) {
+  return `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
+}
+
 async function dailyCapReached(call) {
   const now = call.now();
-  const dayStart = `${now.toISOString().slice(0, 10)}T00:00:00.000Z`;
-  const count = await call.db
-    .prepare(
-      "SELECT COUNT(DISTINCT event_id) AS n FROM moderation_log " +
-        "WHERE actor = ? AND action = 'publish' AND result_status = 200 AND created_at >= ?"
-    )
-    .bind(BOT_ACTOR, dayStart)
-    .first("n");
+  const count = await call.db.prepare(`SELECT ${CAP_COUNT_SQL} AS n`).bind(BOT_ACTOR, dayStartOf(now)).first("n");
   if (count < DAILY_BOT_PUBLISH_CAP) return null;
+  return dailyCapResponse(now);
+}
+
+function dailyCapResponse(now) {
+  const dayStart = dayStartOf(now);
   const nextDay = Date.parse(dayStart) + 24 * 60 * 60 * 1000;
   const retryAfter = Math.max(1, Math.ceil((nextDay - now.getTime()) / 1000));
   return errorResponse(429, "daily_publish_cap", `At most ${DAILY_BOT_PUBLISH_CAP} bot publishes per UTC day.`, {
@@ -412,12 +468,15 @@ function recordBodyFields(call, body) {
       action === "reject" && Array.isArray(body.reasonCodes) && body.reasonCodes.every((code) => typeof code === "string")
         ? JSON.stringify(storedReasonCodes(body.reasonCodes))
         : null,
-    reasons_json: Array.isArray(body.reasons) ? JSON.stringify(body.reasons) : null,
-    criteria_version: stringOrNull(body.criteriaVersion),
+    reasons_json: (action === "publish" || action === "reject") && Array.isArray(body.reasons) ? JSON.stringify(body.reasons) : null,
+    criteria_version: action !== "unpublish" ? stringOrNull(body.criteriaVersion) : null,
     revision: Number.isInteger(body.expectedRevision) ? body.expectedRevision : null,
     lib_sha: stringOrNull(body.libSha),
     public_summary: action === "reject" || action === "unpublish" ? stringOrNull(body.publicSummary)?.trim() ?? null : null,
-    evidence_json: body.evidence && typeof body.evidence === "object" ? JSON.stringify(body.evidence) : null,
+    evidence_json:
+      (action === "publish" || action === "reject") && body.evidence && typeof body.evidence === "object"
+        ? JSON.stringify(body.evidence)
+        : null,
   });
 }
 
@@ -427,7 +486,9 @@ function stringOrNull(value) {
 
 /**
  * Writes the log row (and, for a state-determined result of a new key, the replay record) and
- * returns the response. A log failure is reported but never changes the response.
+ * returns the response. Used for every answer except a successful change, which commit() logs
+ * atomically with the change. Here nothing changed, so a log failure is reported but never
+ * changes the response.
  */
 async function finish(call, response, { errorCode } = {}) {
   const text = await response.clone().text();
@@ -435,28 +496,7 @@ async function finish(call, response, { errorCode } = {}) {
   if (!call.db) return response;
 
   const log = call.log;
-  const statements = [
-    call.db
-      .prepare(LOG_SQL)
-      .bind(
-        log.event_id ?? null,
-        log.actor,
-        log.actor_version ?? null,
-        log.action,
-        log.decision ?? null,
-        log.reason_codes_json ?? null,
-        log.reasons_json ?? null,
-        log.criteria_version ?? null,
-        log.idempotency_key ?? null,
-        log.revision ?? null,
-        log.lib_sha ?? null,
-        response.status,
-        code,
-        call.requestId,
-        log.public_summary ?? null,
-        log.evidence_json ?? null
-      ),
-  ];
+  const statements = [call.db.prepare(LOG_SQL).bind(...logBinds(call, response.status, code))];
   if (call.store && STORED(response.status) && code !== "idempotency_key_reused") {
     statements.unshift(
       call.db.prepare(STORE_SQL).bind(call.actor, call.store.key, call.store.hash, response.status, text)
@@ -469,6 +509,28 @@ async function finish(call, response, { errorCode } = {}) {
     console.error(JSON.stringify({ message: "failed to write moderation log", action: log.action, error: err instanceof Error ? err.message : String(err) }));
   }
   return response;
+}
+
+function logBinds(call, status, code) {
+  const log = call.log;
+  return [
+    log.event_id ?? null,
+    log.actor,
+    log.actor_version ?? null,
+    log.action,
+    log.decision ?? null,
+    log.reason_codes_json ?? null,
+    log.reasons_json ?? null,
+    log.criteria_version ?? null,
+    log.idempotency_key ?? null,
+    log.revision ?? null,
+    log.lib_sha ?? null,
+    status,
+    code,
+    call.requestId,
+    log.public_summary ?? null,
+    log.evidence_json ?? null,
+  ];
 }
 
 function errorCodeOf(text) {

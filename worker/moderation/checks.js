@@ -35,10 +35,13 @@ export function bodyProblem(action, body) {
   if (body.libSha !== undefined && (typeof body.libSha !== "string" || !LIB_SHA.test(body.libSha))) {
     return invalid("libSha must be a 7 to 40 character lowercase hex commit.");
   }
-  if (body.criteriaVersion !== undefined && !isText(body.criteriaVersion, 80)) {
+  // Fields an action does not take are extra fields and are ignored (contract section 4):
+  // criteriaVersion on unpublish, reasons and evidence on flag and unpublish.
+  const takesChecks = action === "publish" || action === "reject";
+  if (action !== "unpublish" && body.criteriaVersion !== undefined && !isText(body.criteriaVersion, 80)) {
     return invalid("criteriaVersion must be a string of 1 to 80 characters.");
   }
-  if (body.reasons !== undefined) {
+  if (takesChecks && body.reasons !== undefined) {
     if (!Array.isArray(body.reasons)) return invalid("reasons must be an array.");
     for (const reason of body.reasons) {
       if (!isObject(reason) || typeof reason.code !== "string" || !reason.code || !CHECK_RESULTS.has(reason.result)) {
@@ -49,7 +52,7 @@ export function bodyProblem(action, body) {
       }
     }
   }
-  if (body.evidence !== undefined) {
+  if (takesChecks && body.evidence !== undefined) {
     const problem = evidenceShapeProblem(body.evidence);
     if (problem) return problem;
   }
@@ -98,16 +101,15 @@ function evidenceShapeProblem(evidence) {
 }
 
 /** 422 evidence_too_large: more than 5 pages, or a page over 64,000 characters. */
-export function evidenceProblem(body) {
-  for (const evidence of [body.evidence, body.payload?.evidence]) {
-    const pages = evidence?.pages;
-    if (!Array.isArray(pages)) continue;
-    if (pages.length > MAX_EVIDENCE_PAGES) {
-      return { code: "evidence_too_large", message: `At most ${MAX_EVIDENCE_PAGES} evidence pages.` };
-    }
-    if (pages.some((page) => typeof page.text === "string" && page.text.length > MAX_EVIDENCE_PAGE_CHARS)) {
-      return { code: "evidence_too_large", message: `Evidence page text must be at most ${MAX_EVIDENCE_PAGE_CHARS} characters.` };
-    }
+export function evidenceProblem(action, body) {
+  const evidence = action === "flag" ? body.payload?.evidence : action === "publish" || action === "reject" ? body.evidence : undefined;
+  const pages = evidence?.pages;
+  if (!Array.isArray(pages)) return null;
+  if (pages.length > MAX_EVIDENCE_PAGES) {
+    return { code: "evidence_too_large", message: `At most ${MAX_EVIDENCE_PAGES} evidence pages.` };
+  }
+  if (pages.some((page) => typeof page?.text === "string" && page.text.length > MAX_EVIDENCE_PAGE_CHARS)) {
+    return { code: "evidence_too_large", message: `Evidence page text must be at most ${MAX_EVIDENCE_PAGE_CHARS} characters.` };
   }
   return null;
 }

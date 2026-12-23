@@ -96,7 +96,7 @@ Shared ticketing hosts (BikeReg, Eventbrite, RunSignup, and so on) only match un
   - **Extra fields** (`decision` on reject, `reasons` on flag, any unknown key) are ignored, not refused.
   - **Evidence:** at most 5 pages of ≤ 64,000 characters each. The whole body is capped at 256 KiB (413).
   - **Criteria registry:** `worker/moderation/criteria-registry.json`, a reviewed data file mapping `criteriaVersion` to the required check codes. It **ships empty (`{}`)**, so every bot publish returns 422 `criteria_unknown` until the product owner signs off on the criteria (D24) and the bot lead confirms the frozen code list in a PR.
-  - **Rate limits:** a Workers Rate Limiting binding per token, at 120 requests a minute per actor (decision H). Plus the publish ceiling: 5 bot publishes per UTC day, counted from `moderation_log`. Over either returns 429 with `Retry-After`.
+  - **Rate limits:** a Workers Rate Limiting binding per token, at 120 requests a minute per actor (decision H). Plus the publish ceiling: 5 bot publishes per UTC day. As built (P1-API-6), the ceiling is counted from the published rows (`published_by` and `published_at`), not from `moderation_log`, so replays never count and the same condition guards the write. Every successful change and its log row commit together, so the log still has every publish. Over either limit returns 429 with `Retry-After`.
   - **`BOT_PUBLISH_ENABLED`:** a Worker var, `"false"` in every env. Only the product owner changes it.
 
 ## 5. Deploy config and CI token scopes (for the product owner before the first Phase 1 deploy)

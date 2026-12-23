@@ -510,6 +510,94 @@ describe("moderation: the fixed order of checks", { skip: !hasSqlite && "node:sq
     assert.equal(getRow(db, row.id).status, "published");
   });
 
+  it("fails closed: if the log row cannot be written, the change is rolled back and the call answers 503", async () => {
+    const { db, env, call } = setup({ env: { BOT_PUBLISH_ENABLED: "true" }, registry: REGISTRY });
+    const row = insert(db);
+    db.failNext({ match: "INSERT INTO moderation_log" });
+    const res = await call(`/api/moderation/${row.id}/publish`, { token: BOT, key: "fc", body: autoPost() });
+    assert.equal(res.status, 503);
+    assert.equal(getRow(db, row.id).status, "pending", "no unaudited publish");
+    assert.equal(keysStored(db).length, 0);
+    assert.equal(logs(db).filter((entry) => entry.result_status === 200).length, 0);
+    // The same key works once the log is writable again.
+    assert.equal((await call(`/api/moderation/${row.id}/publish`, { token: BOT, key: "fc", body: autoPost() })).status, 200);
+    assert.equal(logs(db).filter((entry) => entry.result_status === 200 && entry.event_id === row.id).length, 1);
+  });
+
+  it("the daily cap also guards the write, so a publish that lands between the check and the write cannot overshoot", async () => {
+    const now = new Date();
+    const { db, env } = setup({ env: { BOT_PUBLISH_ENABLED: "true" }, registry: REGISTRY, now });
+    const today = now.toISOString();
+    for (let i = 0; i < DAILY_BOT_PUBLISH_CAP - 1; i += 1) {
+      insert(db, { name: `Earlier ${i}`, status: "published", published_by: BOT_ACTOR, published_at: today });
+    }
+    const target = insert(db, { name: "Target" });
+    const racing = {
+      batch: (statements) => {
+        // A concurrent bot publish commits just before this one.
+        insert(db, { name: "Concurrent", status: "published", published_by: BOT_ACTOR, published_at: today });
+        return db.batch(statements);
+      },
+      prepare: (sql) => db.prepare(sql),
+    };
+    const res = await handleModeration(
+      new Request(`${host}/api/moderation/${target.id}/publish`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${BOT}`, "Idempotency-Key": "race-cap" },
+        body: JSON.stringify(autoPost()),
+      }),
+      { ...env, DB: racing },
+      { registry: REGISTRY, now: () => now }
+    );
+    assert.equal(res.status, 429);
+    assert.equal((await errorOf(res)).code, "daily_publish_cap");
+    assert.equal(getRow(db, target.id).status, "pending");
+    assert.equal(keysStored(db).length, 0);
+  });
+
+  it("the cap counts today's bot-published rows: yesterday's publishes and replays never count", async () => {
+    const now = new Date("2027-05-05T08:00:00.000Z");
+    const { db, call } = setup({ env: { BOT_PUBLISH_ENABLED: "true" }, registry: REGISTRY, now });
+    for (let i = 0; i < DAILY_BOT_PUBLISH_CAP; i += 1) {
+      insert(db, { name: `Yesterday ${i}`, status: "published", published_by: BOT_ACTOR, published_at: "2027-05-04T23:59:59.999Z" });
+    }
+    const row = insert(db, { name: "Today" });
+    assert.equal((await call(`/api/moderation/${row.id}/publish`, { token: BOT, key: "t", body: autoPost() })).status, 200);
+    for (let i = 0; i < DAILY_BOT_PUBLISH_CAP; i += 1) {
+      assert.equal((await call(`/api/moderation/${row.id}/publish`, { token: BOT, key: "t", body: autoPost() })).status, 200, "replay");
+    }
+    const next = insert(db, { name: "Next" });
+    assert.equal((await call(`/api/moderation/${next.id}/publish`, { token: BOT, key: "n", body: autoPost() })).status, 200);
+  });
+
+  it("unauthenticated log rows are bounded by their own limiter bucket; the call is still refused", async () => {
+    const { db, call } = setup({ env: { MODERATION_RATE_LIMITER: { limit: async ({ key }) => ({ success: key !== "unauthenticated" }) } } });
+    const res = await call("/api/moderation/pending", { method: "GET", token: "wrong" });
+    assert.equal(res.status, 401);
+    assert.equal(logs(db).length, 0);
+  });
+
+  it("fields an action does not take are ignored, not refused (contract section 4)", async () => {
+    const { db, call } = setup();
+    const row = insert(db);
+    const flagged = await call(`/api/moderation/${row.id}/flag`, {
+      token: BOT,
+      key: "x1",
+      body: flag({ reasons: "not a list", evidence: 5 }),
+    });
+    assert.equal(flagged.status, 200);
+    assert.equal(logs(db).at(-1).reasons_json, null);
+    const pub = insert(db, { status: "published" });
+    const unpublished = await call(`/api/moderation/${pub.id}/unpublish`, {
+      token: ADMIN,
+      key: "x2",
+      body: { actor, expectedRevision: 1, publicSummary: "x", criteriaVersion: 7, reasons: {}, evidence: { pages: "no" }, decision: "nope" },
+    });
+    assert.equal(unpublished.status, 200);
+    const rejected = await call(`/api/moderation/${insert(db).id}/reject`, { token: BOT, key: "x3", body: reject({ decision: 42 }) });
+    assert.equal(rejected.status, 200);
+  });
+
   it("503 unavailable when D1 fails, and nothing is stored for replay", async () => {
     const { db, call } = setup();
     const row = insert(db);
