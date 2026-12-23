@@ -6,8 +6,8 @@
  * Everything else reaches this code only when no asset matched, and then falls through to
  * `env.ASSETS` for the configured not-found handling.
  *
- * Handlers are injected so the router can be tested with fakes and so the submission handler
- * (`handleRequest` in `worker/index.js`) stays unchanged in Phase 0.
+ * Handlers are injected so the router can be tested with fakes. Unknown `/api` paths answer
+ * with the API error shape `{error: {code, message}}`.
  */
 
 export const API_PREFIX = "/api/";
@@ -41,7 +41,7 @@ export async function routeRequest(request, env, handlers) {
   }
 
   if (pathname.startsWith(API_PREFIX) || pathname === "/api") {
-    return Response.json({ error: "Not found" }, { status: 404 });
+    return Response.json({ error: { code: "not_found", message: "Not found." } }, { status: 404 });
   }
 
   return env.ASSETS.fetch(request);

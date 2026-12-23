@@ -38,6 +38,9 @@
           "migrations_dir": "migrations"
         }
       ],
+      // Nightly at 03:17 UTC: retry review issues GitHub refused at submit time (P1-API-4).
+      // P1-API-5 adds the R2 export and the idempotency prune to the same trigger.
+      "triggers": { "crons": ["17 3 * * *"] },
       "assets": {
         "directory": "./public",
         "binding": "ASSETS",
@@ -69,6 +72,9 @@
           "migrations_dir": "migrations"
         }
       ],
+      // Nightly at 03:17 UTC: retry review issues GitHub refused at submit time (P1-API-4).
+      // P1-API-5 adds the R2 export and the idempotency prune to the same trigger.
+      "triggers": { "crons": ["17 3 * * *"] },
       "routes": [{ "pattern": "staging.boardpost.app", "custom_domain": true }],
       "assets": {
         "directory": "./public",
@@ -77,7 +83,8 @@
         "html_handling": "auto-trailing-slash",
         "not_found_handling": "404-page"
       },
-      // Staging has no GITHUB_TOKEN, so submissions return 503 until Phase 1 moves them to D1.
+      // Staging has no GITHUB_TOKEN: submissions land in staging D1 only and the review issue
+      // is skipped (the nightly retry is a no-op here too).
       // GITHUB_OWNER/GITHUB_REPO are deliberately empty: even if a token were set by mistake,
       // staging could never open issues in the production repo that the review bots triage.
       "vars": {
@@ -102,6 +109,9 @@
           "migrations_dir": "migrations"
         }
       ],
+      // Nightly at 03:17 UTC: retry review issues GitHub refused at submit time (P1-API-4).
+      // P1-API-5 adds the R2 export and the idempotency prune to the same trigger.
+      "triggers": { "crons": ["17 3 * * *"] },
       "routes": [{ "pattern": "boardpost.app", "custom_domain": true }],
       "assets": {
         "directory": "./public",
