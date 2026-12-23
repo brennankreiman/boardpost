@@ -1,8 +1,9 @@
 /**
  * GET /api/events (P1-API-3): published events from D1, per docs/api/openapi.yaml.
  *
- * The board keeps reading public/data/events/*.json until the front end switches over, so this
- * endpoint changes nothing a visitor sees yet.
+ * D1 is the event store and the board reads this endpoint. The year files were imported by
+ * 0002 and are frozen, so events published through the moderation API (P1-API-6) appear here,
+ * never in public/data/events.
  */
 
 import { isKnownSport } from "../public/lib/categories.js";

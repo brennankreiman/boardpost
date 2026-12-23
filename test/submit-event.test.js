@@ -30,11 +30,19 @@ function request(body, { method = "POST", origin = "http://localhost:3000", raw 
   });
 }
 
-function githubMock({ issueStatus = 201, number = 42, failLabeledWith } = {}) {
+function githubMock({ issueStatus = 201, number = 42, failLabeledWith, searchItems = [], searchStatus = 200, login = "boardpost-bot", userStatus = 200 } = {}) {
   const calls = [];
   let next = number;
   const githubFetch = async (url, init = {}) => {
     calls.push({ url, init, body: init.body ? JSON.parse(init.body) : null });
+    if (url === "https://api.github.com/user") {
+      if (userStatus !== 200) return new Response("no", { status: userStatus });
+      return Response.json({ login });
+    }
+    if (url.startsWith("https://api.github.com/search/issues?")) {
+      if (searchStatus !== 200) return new Response("search down", { status: searchStatus });
+      return Response.json({ total_count: searchItems.length, items: searchItems });
+    }
     if (url.endsWith("/issues") && init.method === "POST") {
       const payload = JSON.parse(init.body);
       if (failLabeledWith && payload.labels) return new Response("no", { status: failLabeledWith });
@@ -121,7 +129,7 @@ describe("POST /api/submissions into D1", { skip: !hasSqlite && "node:sqlite is 
     return { db, env: { ...baseEnv, DB: db, ...overrides } };
   };
 
-  it("stores a pending row, opens the Phase 0 issue, records its number, and returns only {ok: true}", async () => {
+  it("stores a pending row, opens the review issue, records its number, and returns only {ok: true}", async () => {
     const { db, env } = setup();
     const { githubFetch, issueCalls } = githubMock({ number: 77 });
     const response = await handleRequest(request({ ...submission, description: " Bring lights. " }), env, githubFetch);
@@ -150,7 +158,10 @@ describe("POST /api/submissions into D1", { skip: !hasSqlite && "node:sqlite is 
     assert.deepEqual(call.body.labels, ["submission"]);
     assert.equal(call.init.headers.get("Authorization"), "Bearer test-token");
     assert.ok(call.url.startsWith("https://api.github.com/repos/brennankreiman/boardpost/issues"));
-    assert.match(call.body.body, /^Submitted from the board for review\.\n\nAdd this object to `public\/data\/events\/2027\.json`\./);
+    assert.match(call.body.body, /^Submitted from the board for review\.\n\nThis event is stored as \*\*pending\*\* \(`evt-[0-9a-f]{8}`\)/);
+    assert.ok(call.body.body.includes(`POST /api/moderation/${row.id}/publish`), "points at the admin publish path");
+    assert.ok(call.body.body.includes("docs/api/moderation-runbook.md"));
+    assert.doesNotMatch(call.body.body, /Add this object to/);
     const record = JSON.parse(call.body.body.match(/```json\n([\s\S]*?)\n```/)[1]);
     assert.deepEqual(Object.keys(record), [
       "name", "eventDate", "registrationDeadline", "cost", "category", "location", "registrationUrl", "description", "id", "source",
@@ -158,6 +169,7 @@ describe("POST /api/submissions into D1", { skip: !hasSqlite && "node:sqlite is 
     assert.equal(record.id, row.id, "the issue names the D1 row");
     assert.equal(record.source, "submission");
     assert.doesNotMatch(call.body.body, /near duplicate/);
+    assert.ok(call.body.body.endsWith(`\n\n<!-- boardpost-event-id: ${row.id} -->`), "the hidden marker ties the issue to the row");
   });
 
   it("refuses invalid submissions with 400 invalid_submission, the first problem as the message, and every problem in detail", async () => {
@@ -261,7 +273,7 @@ describe("POST /api/submissions into D1", { skip: !hasSqlite && "node:sqlite is 
     const payload = await response.json();
     assert.deepEqual(payload, { ok: true, nearMatch: true });
     assert.doesNotMatch(JSON.stringify(payload), /evt-/);
-    assert.match(issueCalls()[0].body.body, new RegExp(`Possible near duplicate \\(a hint, not a block\\): \`${other.id}\` \\(pending\\)\\.$`));
+    assert.match(issueCalls()[0].body.body, new RegExp(`Possible near duplicate \\(a hint, not a block\\): \`${other.id}\` \\(pending\\)\\.$`, "m"));
     assert.equal(rows(db).length, 1);
   });
 
@@ -379,6 +391,79 @@ describe("nightly GitHub issue retry", { skip: !hasSqlite && "node:sqlite is not
     assert.equal(numbers["evt-00000002"], 101);
     assert.equal(numbers["evt-00000003"], null);
     assert.equal(numbers["evt-00000004"], 5);
+  });
+
+  it("recomputes the near-match hint for the retried issue", async () => {
+    const { db, env } = setup();
+    pending(db, "evt-00000001", "2027-01-09T09:00:00.000Z", { name: "Cascade Gravel Grinder 2027" });
+    insertLive(db, { id: "evt-000000ff", name: "The Cascade Gravel-Grinder" });
+    const { githubFetch, issueCalls } = githubMock();
+    await retryGithubIssues(env, { githubFetch, now });
+    assert.match(issueCalls()[0].body.body, /Possible near duplicate \(a hint, not a block\): `evt-000000ff` \(published\)\.$/m);
+  });
+
+  it("records an issue already opened for the row (marker or JSON id) instead of opening a second one", async () => {
+    const { db, env } = setup();
+    pending(db, "evt-00000001", "2027-01-09T09:00:00.000Z");
+    pending(db, "evt-00000002", "2027-01-09T10:00:00.000Z");
+    const { githubFetch, calls, issueCalls } = githubMock({
+      number: 500,
+      searchItems: [
+        { number: 11, user: { login: "boardpost-bot" }, body: "Some other issue mentioning evt-00000001 in passing." },
+        { number: 12, user: { login: "boardpost-bot" }, body: "...\n\n<!-- boardpost-event-id: evt-00000001 -->" },
+        { number: 13, user: { login: "boardpost-bot" }, pull_request: {}, body: "<!-- boardpost-event-id: evt-00000002 -->" },
+      ],
+    });
+    assert.deepEqual(await retryGithubIssues(env, { githubFetch, now }), { attempted: 2, created: 2, failed: 0 });
+    const numbers = db.sqlite.prepare("SELECT id, github_issue_number AS n FROM events ORDER BY id").all();
+    assert.deepEqual(numbers.map((r) => r.n), [12, 500], "row 1 reuses #12; a PR never counts, so row 2 gets a new issue");
+    assert.equal(issueCalls().length, 1);
+    const search = calls.find((call) => call.url.includes("/search/issues"));
+    assert.match(decodeURIComponent(search.url), /repo:brennankreiman\/boardpost is:issue author:@me in:body "evt-00000001"/);
+    assert.equal(calls.filter((call) => call.url === "https://api.github.com/user").length, 1, "the login is read once per run");
+
+    // Issues opened before the marker existed carry the id in the JSON block.
+    const legacy = setup();
+    pending(legacy.db, "evt-00000003", "2027-01-09T09:00:00.000Z");
+    const old = githubMock({ searchItems: [{ number: 7, user: { login: "boardpost-bot" }, body: '```json\n{\n  "id": "evt-00000003"\n}\n```' }] });
+    await retryGithubIssues(legacy.env, { githubFetch: old.githubFetch, now });
+    assert.equal(old.issueCalls().length, 0);
+    assert.equal(legacy.db.sqlite.prepare("SELECT github_issue_number AS n FROM events").get().n, 7);
+  });
+
+  it("ignores a matching issue opened by anyone but the token's user (the repo is public)", async () => {
+    const { db, env } = setup();
+    pending(db, "evt-00000001", "2027-01-09T09:00:00.000Z");
+    const { githubFetch, issueCalls } = githubMock({
+      number: 600,
+      searchItems: [
+        { number: 66, user: { login: "someone-else" }, body: "<!-- boardpost-event-id: evt-00000001 -->" },
+        { number: 67, body: '"id": "evt-00000001"' },
+      ],
+    });
+    assert.deepEqual(await retryGithubIssues(env, { githubFetch, now }), { attempted: 1, created: 1, failed: 0 });
+    assert.equal(issueCalls().length, 1, "a new issue, not someone else's");
+    assert.equal(db.sqlite.prepare("SELECT github_issue_number AS n FROM events").get().n, 600);
+  });
+
+  it("if the token's login cannot be read, a candidate is not trusted and nothing is opened", async () => {
+    const { db, env } = setup();
+    pending(db, "evt-00000001", "2027-01-09T09:00:00.000Z");
+    const { githubFetch, issueCalls } = githubMock({
+      userStatus: 401,
+      searchItems: [{ number: 66, user: { login: "boardpost-bot" }, body: "<!-- boardpost-event-id: evt-00000001 -->" }],
+    });
+    assert.deepEqual(await retryGithubIssues(env, { githubFetch, now }), { attempted: 1, created: 0, failed: 1 });
+    assert.equal(issueCalls().length, 0);
+  });
+
+  it("a failed issue search opens nothing and stops the run, so no duplicate can be created", async () => {
+    const { db, env } = setup();
+    pending(db, "evt-00000001", "2027-01-09T09:00:00.000Z");
+    pending(db, "evt-00000002", "2027-01-09T10:00:00.000Z");
+    const { githubFetch, issueCalls } = githubMock({ searchStatus: 403 });
+    assert.deepEqual(await retryGithubIssues(env, { githubFetch, now }), { attempted: 1, created: 0, failed: 1 });
+    assert.equal(issueCalls().length, 0);
   });
 
   it("does not touch updated_at when recording the issue number", async () => {

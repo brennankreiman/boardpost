@@ -13,6 +13,7 @@
  */
 
 import { findNearDuplicates, normalizeName, normalizeUrl } from "../public/lib/duplicates.js";
+import { readLimitedBody } from "./body.js";
 import { submissionIssues, submissionRecord, submissionTarget } from "../public/lib/validate-submission.js";
 
 export const MAX_BODY_BYTES = 8000;
@@ -63,7 +64,7 @@ export async function handleSubmission(request, env, { githubFetch = fetch, newI
 
   let raw;
   try {
-    raw = await readLimitedBody(request);
+    raw = await readLimitedBody(request, MAX_BODY_BYTES);
   } catch (err) {
     if (err?.code === "too_large") {
       return errorResponse(413, "too_large", "Submission is too large.", cors);
@@ -167,13 +168,14 @@ export async function retryGithubIssues(env, { githubFetch = fetch, now = new Da
 
   const cutoff = new Date(now.getTime() - RETRY_MIN_AGE_MS).toISOString();
   const { results: rows } = await env.DB.prepare(
-    "SELECT id, name, event_date, registration_deadline, cost_text, category, location, registration_url, " +
+    "SELECT id, board, name, event_date, registration_deadline, cost_text, category, location, registration_url, " +
       "more_info_url, description FROM events WHERE status = 'pending' AND source = 'submission' " +
       "AND github_issue_number IS NULL AND created_at <= ? ORDER BY created_at, id LIMIT ?"
   )
     .bind(cutoff, limit)
     .all();
 
+  const lookupCache = {};
   for (const row of rows) {
     result.attempted += 1;
     const record = issueRecord({
@@ -188,7 +190,7 @@ export async function retryGithubIssues(env, { githubFetch = fetch, now = new Da
       description: row.description ?? undefined,
       moreInfoUrl: row.more_info_url ?? undefined,
     });
-    if (await openIssueFor(env, record, [], githubFetch)) {
+    if (await openIssueFor(env, record, await nearMatchesFor(env, row), githubFetch, { reuseExisting: true, lookupCache })) {
       result.created += 1;
     } else {
       result.failed += 1;
@@ -199,30 +201,112 @@ export async function retryGithubIssues(env, { githubFetch = fetch, now = new Da
   return result;
 }
 
-/** Opens the issue and records its number. Returns true when the number is recorded. */
-async function openIssueFor(env, record, near, githubFetch) {
+/** The near-match hint for a stored row, recomputed for the retry. A failed read only drops the hint. */
+async function nearMatchesFor(env, row) {
+  try {
+    const { results } = await env.DB.prepare(
+      `SELECT ${LIVE_COLUMNS} FROM events WHERE board = ? AND status IN ('pending', 'published') AND event_date = ?`
+    )
+      .bind(row.board, row.event_date)
+      .all();
+    return findNearDuplicates(
+      { id: row.id, board: row.board, name: row.name, eventDate: row.event_date, registrationUrl: row.registration_url },
+      results.map((other) => ({
+        id: other.id,
+        status: other.status,
+        board: row.board,
+        name: other.name,
+        eventDate: other.event_date,
+        registrationUrl: other.registration_url,
+      }))
+    );
+  } catch (err) {
+    console.error(JSON.stringify({ message: "failed to read near matches", id: row.id, error: errorMessage(err) }));
+    return [];
+  }
+}
+
+/**
+ * Opens the issue and records its number. Returns true when the number is recorded.
+ * With `reuseExisting` (the nightly retry), it first looks for an issue already opened for this
+ * row (one whose number was never recorded) and records that one instead of opening a second.
+ */
+async function openIssueFor(env, record, near, githubFetch, { reuseExisting = false, lookupCache } = {}) {
   if (!githubConfigured(env)) {
     console.log(JSON.stringify({ message: "github issue skipped: not configured", id: record.id }));
     return false;
   }
 
-  let issue;
-  try {
-    issue = await createIssue(env, record, near, githubFetch);
-  } catch (err) {
-    console.error(JSON.stringify({ message: "failed to create issue", id: record.id, error: errorMessage(err) }));
-    return false;
+  let issue = null;
+  if (reuseExisting) {
+    try {
+      const number = await findExistingIssue(env, record.id, githubFetch, lookupCache);
+      if (number != null) issue = { number, reused: true };
+    } catch (err) {
+      // Without the lookup a new issue could be a duplicate, so this row waits for the next run.
+      console.error(JSON.stringify({ message: "failed to look up an existing issue", id: record.id, error: errorMessage(err) }));
+      return false;
+    }
+  }
+
+  if (!issue) {
+    try {
+      issue = await createIssue(env, record, near, githubFetch);
+    } catch (err) {
+      console.error(JSON.stringify({ message: "failed to create issue", id: record.id, error: errorMessage(err) }));
+      return false;
+    }
   }
 
   try {
     await env.DB.prepare(RECORD_ISSUE_SQL).bind(issue.number, record.id).run();
   } catch (err) {
-    // The issue exists but the row does not know it; a retry would open a second issue.
+    // The issue exists but the row does not know it. The next retry finds it by its marker.
     console.error(JSON.stringify({ message: "failed to record issue number", id: record.id, issue: issue.number, error: errorMessage(err) }));
     return false;
   }
-  console.log(JSON.stringify({ message: "issue created", id: record.id, issue: issue.number }));
+  console.log(JSON.stringify({ message: issue.reused ? "existing issue recorded" : "issue created", id: record.id, issue: issue.number }));
   return true;
+}
+
+/** The hidden line in every review issue that ties it to its D1 row. */
+export function issueMarker(id) {
+  return `<!-- boardpost-event-id: ${id} -->`;
+}
+
+/**
+ * The number of an open or closed issue already opened for `id` by this Worker's own GitHub
+ * user, or null. The repo is public, so anyone could write the marker into an issue: the search
+ * is limited to `author:@me` and each hit's `user.login` is checked against the token's login.
+ * A hit matches on the marker, or the JSON `"id"` line for issues opened before the marker
+ * existed. Throws when GitHub cannot answer. Retried rows are at least RETRY_MIN_AGE_MS old,
+ * which gives GitHub's search index time to catch up. (`label:submission` is not used: an issue
+ * falls back to no label when the label is refused.)
+ */
+async function findExistingIssue(env, id, githubFetch, cache = {}) {
+  const query = `repo:${repoPath(env)} is:issue author:@me in:body "${id}"`;
+  const response = await github(env, githubFetch, `/search/issues?q=${encodeURIComponent(query)}&per_page=20`);
+  if (!response.ok) throw new Error(`search ${response.status}`);
+  const { items = [] } = await response.json();
+  const marker = issueMarker(id);
+  const jsonId = `"id": "${id}"`;
+  const candidates = items.filter(
+    (item) => !item.pull_request && typeof item.body === "string" && (item.body.includes(marker) || item.body.includes(jsonId))
+  );
+  if (!candidates.length) return null;
+  // Only now is the token's login needed (one /user call per run).
+  cache.login ??= await tokenLogin(env, githubFetch);
+  const match = candidates.find((item) => item.user?.login === cache.login);
+  return match ? match.number : null;
+}
+
+/** The login of the GitHub user behind GITHUB_TOKEN. */
+async function tokenLogin(env, githubFetch) {
+  const response = await github(env, githubFetch, "/user");
+  if (!response.ok) throw new Error(`user ${response.status}`);
+  const { login } = await response.json();
+  if (typeof login !== "string" || !login) throw new Error("user has no login");
+  return login;
 }
 
 /** GitHub is used only when the token and the repo are all set. Staging leaves the repo empty. */
@@ -247,15 +331,20 @@ function issueRecord(event) {
   return record;
 }
 
-/** The Phase 0 issue (title, body, `submission` label), so the review triage is unchanged. */
+/**
+ * The review issue: the Phase 0 title, `submission` label, and JSON block. The year files are
+ * frozen (0002), so the body points at the moderation API instead of a year file.
+ */
 async function createIssue(env, record, near, githubFetch) {
-  const year = record.eventDate.slice(0, 4);
   const title = `Event: ${record.name} (${record.eventDate})`;
   const lines = [
     "Submitted from the board for review.",
     "",
-    `Add this object to \`public/data/events/${year}.json\`.`,
-    "If that file does not exist, create it and add the year to `public/data/events/index.json`.",
+    `This event is stored as **pending** (\`${record.id}\`). It is not on the board until it is published.`,
+    `- Approve: \`POST /api/moderation/${record.id}/publish\` with the admin token.`,
+    `- Turn down: \`POST /api/moderation/${record.id}/reject\` with the admin token.`,
+    "",
+    "Steps: `docs/api/moderation-runbook.md`. The year files are frozen: do not add this event to them.",
     "",
     "```json",
     JSON.stringify(record, null, 2),
@@ -267,6 +356,7 @@ async function createIssue(env, record, near, githubFetch) {
       `Possible near duplicate (a hint, not a block): ${near.map((match) => `\`${match.id}\` (${match.status})`).join(", ")}.`
     );
   }
+  lines.push("", issueMarker(record.id));
   const body = lines.join("\n");
 
   const labeled = await github(env, githubFetch, `/repos/${repoPath(env)}/issues`, {
@@ -317,41 +407,6 @@ function errorResponse(status, code, message, cors, headers = {}, detail = null)
   const error = { code, message };
   if (detail) error.detail = detail;
   return json({ error }, status, cors, headers);
-}
-
-async function readLimitedBody(request) {
-  const declared = Number(request.headers.get("Content-Length"));
-  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
-    const error = new Error("body too large");
-    error.code = "too_large";
-    throw error;
-  }
-
-  if (!request.body) return "";
-
-  const reader = request.body.getReader();
-  const chunks = [];
-  let received = 0;
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    received += value.byteLength;
-    if (received > MAX_BODY_BYTES) {
-      const error = new Error("body too large");
-      error.code = "too_large";
-      throw error;
-    }
-    chunks.push(value);
-  }
-
-  const bytes = new Uint8Array(received);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(bytes);
 }
 
 function repoPath(env) {

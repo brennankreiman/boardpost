@@ -41,6 +41,8 @@
       // Nightly at 03:17 UTC: retry review issues GitHub refused at submit time (P1-API-4).
       // P1-API-5 adds the R2 export and the idempotency prune to the same trigger.
       "triggers": { "crons": ["17 3 * * *"] },
+      // Moderation API: 120 requests a minute per token actor (decision H). One namespace per env.
+      "ratelimits": [{ "name": "MODERATION_RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } }],
       "assets": {
         "directory": "./public",
         "binding": "ASSETS",
@@ -52,7 +54,9 @@
       "vars": {
         "GITHUB_OWNER": "brennankreiman",
         "GITHUB_REPO": "boardpost",
-        "ALLOWED_ORIGINS": "http://localhost:8787,http://127.0.0.1:8787"
+        "ALLOWED_ORIGINS": "http://localhost:8787,http://127.0.0.1:8787",
+        // Core kill switch for bot publishing (D-3 item 8). Only the product owner changes it.
+        "BOT_PUBLISH_ENABLED": "false"
       },
       "secrets": {
         "required": ["GITHUB_TOKEN"]
@@ -75,6 +79,8 @@
       // Nightly at 03:17 UTC: retry review issues GitHub refused at submit time (P1-API-4).
       // P1-API-5 adds the R2 export and the idempotency prune to the same trigger.
       "triggers": { "crons": ["17 3 * * *"] },
+      // Moderation API: 120 requests a minute per token actor (decision H). One namespace per env.
+      "ratelimits": [{ "name": "MODERATION_RATE_LIMITER", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } }],
       "routes": [{ "pattern": "staging.boardpost.app", "custom_domain": true }],
       "assets": {
         "directory": "./public",
@@ -91,7 +97,9 @@
         "GITHUB_OWNER": "",
         "GITHUB_REPO": "",
         // Browsers send Origin on same-origin POSTs too, so each env lists its own origin.
-        "ALLOWED_ORIGINS": "https://staging.boardpost.app"
+        "ALLOWED_ORIGINS": "https://staging.boardpost.app",
+        // Core kill switch for bot publishing (D-3 item 8). Only the product owner changes it.
+        "BOT_PUBLISH_ENABLED": "false"
       },
       "secrets": {
         "required": []
@@ -112,6 +120,8 @@
       // Nightly at 03:17 UTC: retry review issues GitHub refused at submit time (P1-API-4).
       // P1-API-5 adds the R2 export and the idempotency prune to the same trigger.
       "triggers": { "crons": ["17 3 * * *"] },
+      // Moderation API: 120 requests a minute per token actor (decision H). One namespace per env.
+      "ratelimits": [{ "name": "MODERATION_RATE_LIMITER", "namespace_id": "1003", "simple": { "limit": 120, "period": 60 } }],
       "routes": [{ "pattern": "boardpost.app", "custom_domain": true }],
       "assets": {
         "directory": "./public",
@@ -123,7 +133,9 @@
       "vars": {
         "GITHUB_OWNER": "brennankreiman",
         "GITHUB_REPO": "boardpost",
-        "ALLOWED_ORIGINS": "https://boardpost.app"
+        "ALLOWED_ORIGINS": "https://boardpost.app",
+        // Core kill switch for bot publishing (D-3 item 8). Only the product owner changes it.
+        "BOT_PUBLISH_ENABLED": "false"
       },
       "secrets": {
         "required": ["GITHUB_TOKEN"]

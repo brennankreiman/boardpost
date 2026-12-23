@@ -26,12 +26,10 @@ export function submissionIssues(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return ["Submission must be an object"];
 
   const issues = [];
-  const sport = body.sport ?? "cycling";
+  const sport = trimmedOr(body.sport, "cycling");
   const knownSport = typeof sport === "string" && isKnownSport(sport);
   if (!knownSport) issues.push("sport is not supported");
-  if (body.board != null && !SUBMISSION_BOARDS.includes(body.board)) {
-    issues.push("board must be events");
-  }
+  if (!SUBMISSION_BOARDS.includes(trimmedOr(body.board, "events"))) issues.push("board must be events");
 
   for (const key of ["name", "cost"]) {
     const issue = requiredText(body[key], key, LIMITS[key]);
@@ -84,7 +82,14 @@ export function submissionRecord(body) {
   return record;
 }
 
-/** Where a valid submission goes: `{ sport, board }` with the defaults applied. */
+/** Where a valid submission goes: `{ sport, board }`, trimmed, with the defaults applied. */
 export function submissionTarget(body) {
-  return { sport: body?.sport ?? "cycling", board: body?.board ?? "events" };
+  return { sport: trimmedOr(body?.sport, "cycling"), board: trimmedOr(body?.board, "events") };
+}
+
+/** A trimmed string, or the fallback when the value is missing or blank. Other types pass through. */
+function trimmedOr(value, fallback) {
+  if (value == null) return fallback;
+  if (typeof value !== "string") return value;
+  return value.trim() || fallback;
 }
