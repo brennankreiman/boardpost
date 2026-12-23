@@ -4,7 +4,7 @@ info:
   version: 1.0.0-phase1
   description: |
     Phase 1 contract (P1-API-1), approved by the product owner on 2026-12-14 (decisions A–J).
-    Built so far: `GET /api/events` (P1-API-3). The rest is built in later Phase 1 PRs. The design
+    Built so far: `GET /api/events` (P1-API-3) and the year-file import (P1-API-2). The rest is built in later Phase 1 PRs. The design
     notes, decisions, data migration, and task plan are in `docs/api/phase-1-contract.md`.
     The schema is `migrations/0001_events.sql`. The Phase 0 contract for the GitHub-issue-only
     submission endpoint is in git history.
@@ -46,6 +46,9 @@ paths:
 
         At most 1000 rows. When more match, the first 1000 by sort order are returned with
         `truncated: true`. Readers that need completeness (the bots) treat that as `unknown`.
+
+        Rows come from D1 only. An env returns an empty list until migration `0002` (the
+        year-file import) has been applied to its database.
       parameters:
         - name: board
           in: query
@@ -80,6 +83,14 @@ paths:
                   truncated: { type: boolean }
         "400":
           description: "`invalid_board`, `invalid_sport`, `invalid_date`, or `invalid_range` (from > to)."
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "405":
+          description: "`method_not_allowed`: only GET and HEAD. Carries `Allow: GET, HEAD`."
+          headers:
+            Allow: { schema: { type: string, const: "GET, HEAD" } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "503":
+          description: "`unavailable`: no D1 binding, or the D1 read failed. `Cache-Control: no-store`."
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   /api/submissions:

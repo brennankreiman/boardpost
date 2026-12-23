@@ -46,7 +46,7 @@ async function get(env, query = "") {
 describe("GET /api/events", { skip: !hasSqlite && "node:sqlite is not available" }, () => {
   let env;
   beforeEach(() => {
-    env = { DB: createD1() };
+    env = { DB: createD1({ through: "0001" }) }; // schema only; 0002 data is tested in import-year-files
   });
 
   it("returns published rows in today's event shape plus sport, with the cache header", async () => {

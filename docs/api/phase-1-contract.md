@@ -1,6 +1,6 @@
 # Phase 1 contract: D1 event store, public API, moderation API
 
-**Status:** approved by the product owner on 2026-12-14 (decisions A–J in section 9, all as recommended). Built so far: the D1 bindings and the deploy job's migration step (section 5, D1 only) and `GET /api/events` (P1-API-3).
+**Status:** approved by the product owner on 2026-12-14 (decisions A–J in section 9, all as recommended). Built so far: the D1 bindings and the deploy job's migration step (section 5, D1 only) `GET /api/events` (P1-API-3), and the year-file import `0002` (P1-API-2, section 6). `normalizeName` applies NFKC (section 3) so the imported `name_key`s match later submissions.
 **Artifacts:** `migrations/0001_events.sql` and `docs/api/openapi.yaml`.
 **Inputs:** `docs/prd/decisions.md`, items D-3, D-4, D-5, D-7, D-8, and D-10.
 
@@ -141,9 +141,12 @@ Cron Triggers and the Rate Limiting binding are covered by the existing Workers 
    - Validates every event with `validate-event.js`. It fails on any problem or on a duplicate inside the files.
    - Writes `migrations/0002_import_year_files.sql`: one `INSERT ... ON CONFLICT(id) DO NOTHING` per event. That's idempotent on `id`, so rerunning is safe.
    - Each row gets `status = 'published'`, `published_by = 'import'`, `published_at` = the import time, `sport = 'cycling'`, `board = 'events'`, its original `source`, and keys from `public/lib/duplicates.js`.
-   - Text goes through the UTF-8-safe path (`base64-utf8.js`) wherever bytes are decoded.
+   - The files are read as UTF-8 from disk (no base64 step). Quotes are escaped, and the SQL file is UTF-8.
 2. **The generated SQL is committed and reviewed.** The deploy job then applies it like any migration, the same way on staging and production. No one runs remote SQL by hand.
-3. **Freeze:** from the merge of the import PR, approved events are no longer added to the year files. Any data-only PR merged before then needs the script re-run, so `0002` carries it.
+3. **Freeze:** from the merge of the import PR, approved events are no longer added to the year files. Any data-only PR merged before then needs the script re-run, so `0002` carries it. `test/import-year-files.test.js` regenerates the SQL from the files and fails if it differs from the committed `0002`, so a year-file edit can't merge without updating `0002` before the freeze, and can't merge at all after it.
+   - **Idempotent and safe on both envs:** each row is `INSERT ... ON CONFLICT(id) DO NOTHING`. Re-running never duplicates a row or overwrites one with the same id. If a live row from a submission already holds the same board, date, and name or URL key, the partial unique index makes the migration fail loudly instead of dropping an event or adding a second live copy.
+   - `published_at` is the time the migration is applied in each env, so the file has no timestamps and is deterministic.
+   - Run it with `node scripts/import-year-files.js` (`--check` only compares).
 4. **Round-trip check (P1-QA-2):** files → local D1 → export produces the same JSON, excluding the new `sport` field.
 5. **Parity check (P1-QA-3):** the board on staging shows the same counts and date order as before for fixed dates.
 
@@ -177,7 +180,7 @@ All approved as recommended.
 - **A. Admin token publish and reject.** `MODERATION_ADMIN_TOKEN` can publish (`decision: approve`) and reject. This is the human publish path until the Phase 2 admin queue.
 - **B. Admin unpublish** (D-3 item 11): `published → cancelled` with the admin token.
 - **C. Dual-write failure mode.** D1 is the commit point. The submission returns 201 even if the GitHub issue fails, and the nightly cron retries. Staging accepts submissions into its own D1.
-- **D. Reject reason `off_topic`** replaces cycling-only `not_cycling` (D-7). `not_cycling` stays accepted as a deprecated alias in v1. The bot side adapts when the bot team resumes.
+- **D. Reject reason `off_topic`** replaces cycling-only `not_cycling` (D-7). `not_cycling` stays accepted as a deprecated alias in v1 and is stored and logged as `off_topic`. The bot side adapts when the bot team resumes.
 - **E. camelCase for all moderation JSON**, and the pending envelope `{items, nextCursor}`.
 - **F. Resubmission after reject.** A rejected or cancelled row does not block the same event being submitted again.
 - **G. Near-match rule** N1 and N2 as written in section 3: a hint only, never a 409. QA writes the fixtures.
