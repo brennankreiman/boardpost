@@ -1,6 +1,6 @@
 # boardpost agent context
 
-A public events board (cycling is the launch sport; the platform is sport-neutral). One Cloudflare Worker serves the static site and `/api` at `https://boardpost.app` (staging: `https://staging.boardpost.app`). The board reads events from D1 through `GET /api/events`. Visitors submit events through a form, and the Worker opens a GitHub issue for review (Phase 1 adds a `pending` D1 row). There is no account system and no OAuth.
+A public events board (cycling is the launch sport; the platform is sport-neutral). One Cloudflare Worker serves the static site and `/api` at `https://boardpost.app` (staging: `https://staging.boardpost.app`). The board reads events from D1 through `GET /api/events`. Visitors submit events through a form: the Worker writes a `pending` D1 row and opens a GitHub issue for review. There is no account system and no OAuth.
 
 Read this before changing the board, the year files, or the submission Worker. The short version is `.cursor/rules/boardpost-flow.mdc`.
 
@@ -13,7 +13,7 @@ boardpost is moving to a Cloudflare Worker + D1 platform under the boardpost Pla
 - Stripe Connect Standard accounts with direct charges, so the organizer is merchant of record. Stripe Sandboxes only, never test mode. Every Stripe question goes to the product owner first.
 - No bundler. Relative asset URLs. Shared validation in `public/lib`.
 
-**Phase 0 is done** (Worker hosting, custom domain, CI deploys; GitHub Pages retired). **Phase 1 is in progress:** D1 schema, the year-file import, `GET /api/events`, and the board reading it are merged; `POST /api/submissions` to D1 and the moderation API are not yet. Production runs whatever commit was last promoted, so it can lag the default branch. The migration happens phase by phase. Each phase's PR reverses only the decisions it changes and updates this file and `boardpost-flow.mdc` in the same PR. Until then, follow the decisions below as written.
+**Phase 0 is done** (Worker hosting, custom domain, CI deploys; GitHub Pages retired). **Phase 1 is in progress:** D1 schema, the year-file import, `GET /api/events`, the board reading it, and `POST /api/submissions` into D1 with the GitHub dual-write are merged; the moderation API (P1-API-6) and the nightly R2 export (P1-API-5) are not yet. Production runs whatever commit was last promoted, so it can lag the default branch. The migration happens phase by phase. Each phase's PR reverses only the decisions it changes and updates this file and `boardpost-flow.mdc` in the same PR. Until then, follow the decisions below as written.
 
 ## Decisions already made
 
@@ -45,26 +45,24 @@ For local development, run `npx wrangler d1 migrations apply DB --local --env de
 
 ## Submit flow
 
-1. **Add an event** opens `<dialog id="event-dialog">`. Fields: name, event date, register-by date, cost, category, optional location, optional registration URL.
+1. **Add an event** opens `<dialog id="event-dialog">`. Fields: name, event date, register-by date, cost, category, and optional location, description, registration URL, and more info URL.
 2. `public/app.js` posts JSON to the relative `api/submissions` (`public/submission-endpoint.js`; its `*.github.io` fallback to the legacy Worker is dead code now that Pages is retired).
-3. `worker/index.js` (`handleRequest`). This is the Phase 0 handler; Phase 1 (P1-API-4, `docs/api/openapi.yaml`) replaces it with a `pending` D1 row plus the issue, and `{ error: { code, message } }` errors:
+3. `worker/router.js` sends it to `handleSubmission` in `worker/submissions.js` (contract: `docs/api/openapi.yaml`). Errors are `{ error: { code, message } }`.
    - Allows only origins in `ALLOWED_ORIGINS` (`wrangler.jsonc`). Anything else is 403. Preflight from an allowed origin is 204.
    - Rejects a body over 8000 bytes (413) and non-JSON (400).
-   - `submissionIssues` (`public/lib/validate-submission.js`) checks required fields, real `YYYY-MM-DD` dates, a known category, name ≤ 120, cost ≤ 40, location ≤ 80, and an http(s) registration URL when present.
-   - Reads `public/data/events/<year>.json` from GitHub Contents on the default branch. A missing year file is an empty list, not an error.
-   - `findDuplicates` rejects the pending event with 409 when that year already has the same normalized name and date, or the same normalized registration URL and date.
-   - Assigns `id` `evt-` plus 8 hex characters and `source: "submission"`, then opens an issue titled `Event: <name> (<eventDate>)` with label `submission`. The body contains the JSON object and which file to edit.
-   - If GitHub returns 422 on the label, it retries once without labels.
-   - Missing `GITHUB_TOKEN` is 503. GitHub read or write failures are 502. The visitor sees a short error either way.
-4. On 201 the form says the event was submitted for review. It appears on the board once its D1 row is `published`.
+   - `submissionIssues` (`public/lib/validate-submission.js`) checks required fields, real `YYYY-MM-DD` dates, a known sport and category, the `events` board, the length limits, and http(s) URLs (400 `invalid_submission`).
+   - Rejects an exact duplicate of a `pending` or `published` row on the same board and date (409 `duplicate`), using the keys from `public/lib/duplicates.js`. D1's partial unique indexes catch a race. A near match never blocks; the 201 carries `nearMatch: true` and the issue lists the ids.
+   - Inserts the `pending` row (`id` `evt-` plus 8 hex, `source: "submission"`). This is the commit point: after it the visitor always gets 201.
+   - Then opens the issue titled `Event: <name> (<eventDate>)` with label `submission`, and records `github_issue_number`. If GitHub isn't configured (staging) the issue is skipped. If GitHub fails, the number stays NULL and the nightly cron (`17 3 * * *`, `retryGithubIssues`) retries it.
+4. On 201 the form says the event was submitted for review. It appears on the board once its D1 row is `published`, which waits for the moderation API (P1-API-6).
 
-`GITHUB_TOKEN` is a Worker secret (fine-grained PAT for `brennankreiman/boardpost`, Contents read, Issues read and write). It is not in the repo. `.dev.vars` is local only; `.dev.vars.example` is the committed template.
+`GITHUB_TOKEN` is a Worker secret on production only (fine-grained PAT for `brennankreiman/boardpost`, Issues read and write). It is not in the repo. `.dev.vars` is local only; `.dev.vars.example` is the committed template.
 
 ## Review and publish
 
 The year files are frozen, so an approved event is no longer published by editing them. Publishing moves to the moderation API (P1-API-6: `GET /api/moderation/pending`, `POST /api/moderation/:id/{publish,reject}`), which is not built yet. Changes to D1 go through committed migrations applied by CI, never hand-run remote SQL.
 
-`npm test` covers categories, validation, the frozen year files and their `0002` import, duplicates, filtering, the board's data decisions, the router, `GET /api/events` against a D1 fake, and the submission Worker with a fake GitHub client.
+`npm test` covers categories, validation, the frozen year files and their `0002` import, duplicates, filtering, the board's data decisions, the router, `GET /api/events` against a D1 fake, and `POST /api/submissions` against the D1 fake with a fake GitHub client.
 
 ## Event object
 
@@ -93,7 +91,7 @@ Required: `id`, `name`, `eventDate`, `registrationDeadline`, `cost`, `category`.
 - The same name or URL on a different day is allowed.
 - Two events with no registration URL are not a URL match.
 
-The Phase 0 handler compares the submission only with the year file on GitHub, so two pending submissions of the same event can both become issues. In Phase 1, D1's partial unique indexes over `pending` and `published` rows make the second one a 409. Near matches are a reviewer hint only (`docs/api/phase-1-contract.md` section 3).
+The Worker compares a submission with `pending` and `published` rows in D1, so a second submission of the same event is a 409, and D1's partial unique indexes catch two arriving at once. Near matches (`nearNameKey`, `findNearDuplicates`) are a reviewer hint only (`docs/api/phase-1-contract.md` section 3).
 
 ## Categories
 
@@ -119,7 +117,8 @@ Current list: Alleycat, Charity, Cycle Messenger, Cyclocross, Gravel, MTB, Other
 | `public/lib/validate-submission.js` | Checks for a form payload, before an id exists |
 | `public/lib/base64-utf8.js` | UTF-8-safe base64. Never use bare `atob` on text |
 | `public/data/events/` | Frozen year files (imported into D1) |
-| `worker/index.js`, `worker/router.js`, `worker/events.js` | Worker entry and submission handler, router, `GET /api/events` |
+| `worker/index.js`, `worker/router.js` | Worker entry (fetch and the nightly `scheduled` handler), router |
+| `worker/events.js`, `worker/submissions.js` | `GET /api/events`; `POST /api/submissions` and the issue retry |
 | `migrations/` | D1 schema (`0001`) and the year-file import (`0002`) |
 | `scripts/import-year-files.js` | Generates `0002` from the year files |
 | `wrangler.jsonc` | Worker envs (dev, staging, production), D1 bindings, allowed origins |
@@ -144,7 +143,7 @@ Node 22.12 or later. Wrangler 4. The Worker uses `nodejs_compat` because it impo
 
 - Repo: `brennankreiman/boardpost`, public, default branch `cursor/cycling-events-board-mvp`.
 - Production: `https://boardpost.app`, Worker `boardpost-production` (`env.production`), deployed by manual promote of a default-branch commit.
-- Staging: `https://staging.boardpost.app`, Worker `boardpost-staging` (`env.staging`), deployed on every push to the default branch. It has no `GITHUB_TOKEN` and empty `GITHUB_OWNER`/`GITHUB_REPO`, so it never opens issues.
+- Staging: `https://staging.boardpost.app`, Worker `boardpost-staging` (`env.staging`), deployed on every push to the default branch. It has no `GITHUB_TOKEN` and empty `GITHUB_OWNER`/`GITHUB_REPO`, so submissions land in staging D1 only and never open issues.
 - Each env has its own D1 database. CI applies `migrations/` before each deploy.
 - Each env allows only its own origin. Neither has a `workers.dev` URL.
 - GitHub Pages is retired. The legacy top-level `boardpost-submissions` Worker config stays in `wrangler.jsonc` and never gets a `boardpost.app` origin; `test/worker-config.test.js` guards this.

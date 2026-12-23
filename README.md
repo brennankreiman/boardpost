@@ -31,13 +31,13 @@ The sixteen months are 2026-12 frost, 2027-01 ink, 2027-02 clay, 2027-03 win95, 
 
 **Submit an event** asks for the name, event date, register-by date, cost, category, and optional location, description, registration URL, and more info URL. The visitor stays on the board. The form posts to the same origin at `api/submissions`.
 
-The Worker validates the fields with `public/lib` and rejects an exact duplicate (same name and date, or same registration URL and date). In Phase 1 (P1-API-4) an accepted submission becomes a `pending` row in D1 and also opens a GitHub issue labeled `submission` for review. Until that change is merged, the Worker opens the issue only. The event shows on the board once its row is `published`.
+The Worker validates the fields with `public/lib` and rejects an exact duplicate of a pending or published event (same name and date, or same registration URL and date). An accepted submission is written to D1 as a `pending` row, and the Worker then opens a GitHub issue labeled `submission` for review. If the issue can't be opened, the submission still succeeds and a nightly job retries the issue. The event shows on the board once its row is `published`. Publishing waits for the moderation API (P1-API-6), which isn't built yet.
 
-`GITHUB_TOKEN` is a Worker secret on production, not a file in this repository. Staging has none, so it never opens issues.
+`GITHUB_TOKEN` is a Worker secret on production, not a file in this repository. Staging has none: submissions there land in staging D1 only and never open issues.
 
 ## Year files
 
-`public/data/events/YYYY.json` and `index.json` were the event store until Phase 1. They were imported into D1 by migration `0002`, and they are now **frozen**: `npm test` fails if they change. New events are published through D1, not by editing these files.
+`public/data/events/YYYY.json` and `index.json` were the event store until Phase 1. They were imported into D1 by migration `0002`, and they are now **frozen**: `npm test` fails if they change. New events go to D1, not into these files.
 
 ## Run locally
 
@@ -52,7 +52,7 @@ npm test
 
 `npm start` serves `public/` as static files only. It has no `/api`, so the board shows its error state there.
 
-A local submission that should open a real GitHub issue needs a `GITHUB_TOKEN` in `.dev.vars`. Copy [`.dev.vars.example`](.dev.vars.example), and never commit the filled-in file.
+Local submissions land in the local D1. One that should also open a real GitHub issue needs a `GITHUB_TOKEN` in `.dev.vars`. Copy [`.dev.vars.example`](.dev.vars.example), and never commit the filled-in file.
 
 ## Deploys
 
@@ -61,7 +61,7 @@ A local submission that should open a real GitHub issue needs a `GITHUB_TOKEN` i
 ## Stack
 
 - Static HTML, CSS, and JS in `public/`, with no bundler. Fonts (DM Sans, Syne; OFL) are self-hosted in `public/fonts/`.
-- Cloudflare Worker (`worker/`) with static assets, `GET /api/events`, and `POST /api/submissions`
+- Cloudflare Worker (`worker/`) with static assets, `GET /api/events`, `POST /api/submissions`, and a nightly cron
 - D1 for events (`migrations/`)
 - Shared validation, categories, and duplicate rules in `public/lib/`, used by the browser, the Worker, and the tests
 - Tests: `node:test` (`npm test`)

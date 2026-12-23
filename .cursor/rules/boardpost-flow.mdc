@@ -12,7 +12,7 @@ Read `AGENTS.md` before changing the board, the year files, or the submission Wo
 - One Worker serves `public/` and `/api`. No accounts, OAuth, or per-user quotas yet (accounts are Phase 2; OAuth stays out of v1).
 - D1 is the event store. The year files in `public/data/events/` are frozen (imported by migration `0002`); do not edit them.
 - The board reads `GET /api/events` for the From/To range, then filters Search and Category in the browser with `filterEvents`.
-- Submit an event posts to the same-origin `api/submissions`. The Worker opens a GitHub issue labeled `submission` (Phase 1 adds a `pending` D1 row). An event is public when its D1 row is `published`.
+- Submit an event posts to the same-origin `api/submissions`. The Worker writes a `pending` D1 row, then opens a GitHub issue labeled `submission` (a nightly cron retries a failed issue). An event is public when its D1 row is `published`; publishing waits for the moderation API (P1-API-6).
 - A duplicate is the same normalized name and date, or the same normalized registration URL and date. A different day is allowed.
 - Categories come from `public/lib/categories.js` and stay alphabetical. Do not hardcode them.
 - Import validation and duplicate checks from `public/lib`. Do not copy them.
