@@ -38,11 +38,12 @@
           "migrations_dir": "migrations"
         }
       ],
-      // Nightly at 03:17 UTC: retry review issues GitHub refused at submit time (P1-API-4).
-      // P1-API-5 adds the R2 export and the idempotency prune to the same trigger.
+      // Nightly at 03:17 UTC: retry review issues GitHub refused at submit time, export the
+      // published events to R2 (BACKUPS), and prune idempotency records older than 30 days.
       "triggers": { "crons": ["17 3 * * *"] },
       // Moderation API: 120 requests a minute per token actor (decision H). One namespace per env.
       "ratelimits": [{ "name": "MODERATION_RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } }],
+      "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "boardpost-backups-dev" }],  // Local only (wrangler dev --local); never deployed.
       "assets": {
         "directory": "./public",
         "binding": "ASSETS",
@@ -76,11 +77,12 @@
           "migrations_dir": "migrations"
         }
       ],
-      // Nightly at 03:17 UTC: retry review issues GitHub refused at submit time (P1-API-4).
-      // P1-API-5 adds the R2 export and the idempotency prune to the same trigger.
+      // Nightly at 03:17 UTC: retry review issues GitHub refused at submit time, export the
+      // published events to R2 (BACKUPS), and prune idempotency records older than 30 days.
       "triggers": { "crons": ["17 3 * * *"] },
       // Moderation API: 120 requests a minute per token actor (decision H). One namespace per env.
       "ratelimits": [{ "name": "MODERATION_RATE_LIMITER", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } }],
+      "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "boardpost-backups-staging" }],
       "routes": [{ "pattern": "staging.boardpost.app", "custom_domain": true }],
       "assets": {
         "directory": "./public",
@@ -117,11 +119,12 @@
           "migrations_dir": "migrations"
         }
       ],
-      // Nightly at 03:17 UTC: retry review issues GitHub refused at submit time (P1-API-4).
-      // P1-API-5 adds the R2 export and the idempotency prune to the same trigger.
+      // Nightly at 03:17 UTC: retry review issues GitHub refused at submit time, export the
+      // published events to R2 (BACKUPS), and prune idempotency records older than 30 days.
       "triggers": { "crons": ["17 3 * * *"] },
       // Moderation API: 120 requests a minute per token actor (decision H). One namespace per env.
       "ratelimits": [{ "name": "MODERATION_RATE_LIMITER", "namespace_id": "1003", "simple": { "limit": 120, "period": 60 } }],
+      "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "boardpost-backups-production" }],
       "routes": [{ "pattern": "boardpost.app", "custom_domain": true }],
       "assets": {
         "directory": "./public",

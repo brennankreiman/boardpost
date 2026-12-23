@@ -2,7 +2,7 @@
 //   year-file shape → 0002 import SQL → D1 → GET /api/events: identical, for awkward text too
 //   form → POST /api/submissions → D1 → issue JSON and GET /api/events: identical
 //   D1 → nightly retry issue: the same JSON as the submit-time issue
-// The R2 year-file export (P1-API-5) is not built yet; its round trip is a todo below.
+//   D1 → R2 year-file export (P1-API-5): byte for byte the frozen public/data/events files
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { buildImportSql, loadYearFiles } from "../scripts/import-year-files.js";
@@ -10,6 +10,26 @@ import { handleEvents } from "../worker/events.js";
 import { handleSubmission, retryGithubIssues } from "../worker/submissions.js";
 import { normalizeName, normalizeUrl } from "../public/lib/duplicates.js";
 import { createD1, hasSqlite } from "./fakes/d1.js";
+import { readFileSync, readdirSync } from "node:fs";
+import { exportToR2 } from "../worker/nightly.js";
+
+/** Minimal in-memory R2 bucket: put, list (prefix, one page), delete, plus a text() reader. */
+function memoryBucket() {
+  const objects = new Map();
+  return {
+    async put(key, value) {
+      objects.set(key, String(value));
+    },
+    async list({ prefix = "" } = {}) {
+      return { objects: [...objects.keys()].filter((key) => key.startsWith(prefix)).map((key) => ({ key })), truncated: false };
+    },
+    async delete(keys) {
+      for (const key of [].concat(keys)) objects.delete(key);
+    },
+    text: (key) => objects.get(key),
+    keys: () => [...objects.keys()],
+  };
+}
 
 const skip = !hasSqlite && "node:sqlite is not available";
 const ORIGIN = "https://board.example";
@@ -103,7 +123,20 @@ describe("round trip: year-file events → import SQL → D1 → GET /api/events
     }
   });
 
-  it.todo("D1 → R2 year-file export (P1-API-5) equals public/data/events byte for byte");
+  it("D1 → R2 year-file export (P1-API-5) equals public/data/events byte for byte", async () => {
+    const DB = createD1();
+    const BACKUPS = memoryBucket();
+    const result = await exportToR2({ DB, BACKUPS }, { now: new Date("2027-01-02T03:17:00Z") });
+    const dir = new URL("../public/data/events/", import.meta.url);
+    const names = readdirSync(dir).filter((name) => name.endsWith(".json")).sort();
+    assert.equal(result.files, names.length);
+    for (const name of names) {
+      const file = readFileSync(new URL(name, dir), "utf8");
+      assert.equal(BACKUPS.text(`latest/events/${name}`), file, `latest/events/${name}`);
+      assert.equal(BACKUPS.text(`snapshots/2027-01-02/events/${name}`), file, `snapshots/2027-01-02/events/${name}`);
+    }
+    assert.deepEqual(BACKUPS.keys().filter((key) => key.startsWith("latest/")).sort(), names.map((n) => `latest/events/${n}`));
+  });
 });
 
 describe("round trip: form → POST /api/submissions → D1 → issue and GET /api/events", { skip }, () => {

@@ -11,7 +11,7 @@ Maps each environment to its hosting, data, and Stripe Sandbox. **Names and IDs 
 | Submissions (Phase 0) | 503 without a local token | **503 by design**: no `GITHUB_TOKEN` (D20 b) until Phase 1 moves submissions to D1 | GitHub issues in `brennankreiman/boardpost` (as today) |
 | Deploys | never deployed | CI on merge to `cursor/cycling-events-board-mvp` | CI manual promote |
 | D1 database | `--local` | _TBD (Phase 1)_ | _TBD (Phase 1)_ |
-| R2 bucket | local | _TBD (Phase 1)_ | _TBD (Phase 1)_ |
+| R2 bucket (`BACKUPS`) | `boardpost-backups-dev`, local only (`--local`) | `boardpost-backups-staging` | `boardpost-backups-production` |
 | Turnstile site key | test key | _TBD (Phase 2)_ | _TBD (Phase 2)_ |
 | Stripe | **dev Sandbox** | **staging Sandbox** | live (after P5-ORC-3 only) |
 | Stripe Sandbox name / account ID | _TBD (P0-ORC-2)_ | _TBD (P0-ORC-2)_ | n/a until go-live |
