@@ -39,7 +39,9 @@
   --text-lg: 1.05rem;
   --text-xl: 1.15rem;
   --text-2xl: 1.6rem;
-  --text-display: clamp(2.6rem, 7vw, 4.4rem);
+  /* The wordmark is about 8em wide. Below about 400px, 12vw - 0.4rem keeps it inside the page
+     gutter (it overflowed at 360px); wider screens keep the old size. */
+  --text-display: clamp(2rem, min(max(2.6rem, 7vw), 12vw - 0.4rem), 4.4rem);
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
@@ -167,7 +169,7 @@ main,
   margin: 0;
   font-family: var(--font-display);
   font-weight: 800;
-  font-size: clamp(2.6rem, 7vw, 4.4rem);
+  font-size: var(--text-display);
   letter-spacing: -0.04em;
   line-height: 0.95;
 }

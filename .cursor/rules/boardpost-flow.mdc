@@ -7,15 +7,15 @@ alwaysApply: true
 
 Read `AGENTS.md` before changing the board, the year files, or the submission Worker.
 
-**Platform migration in progress (see `docs/adr/0001-platform.md`):** boardpost is moving to a Cloudflare Worker + D1 platform under the boardpost Platform Plan. The rules below describe what is live now and still hold. Reverse a rule only in the phase that changes it, and update this file and `AGENTS.md` in that PR. Planned: Pages to Worker static assets (Phase 0), JSON in git to D1 and the issue queue to the moderation API (Phase 1), and accounts plus in-app admin (Phase 2). Stripe questions go to the product owner before any build.
+**Platform migration (see `docs/adr/0001-platform.md`):** Phase 0 is done (Worker hosting on `boardpost.app`, staging on `staging.boardpost.app`, CI deploys, GitHub Pages retired). Phase 1 is in progress (D1 event store, moderation API). Reverse a rule only in the phase that changes it, and update this file and `AGENTS.md` in that PR. Accounts and in-app admin are Phase 2. Stripe questions go to the product owner before any build.
 
-- Static site in `public/`. No database, accounts, OAuth, or per-user quotas. (Database planned for Phase 1, accounts for Phase 2. OAuth stays out of v1.)
-- Events live in `public/data/events/YYYY.json`. `index.json` lists those years ascending.
-- The browser fetches only the years `selectYears` picks, then filters with `filterEvents`.
-- Add an event posts to the Cloudflare Worker. The Worker opens a GitHub issue labeled `submission`. The event is not public until that JSON is merged into the year file.
+- One Worker serves `public/` and `/api`. No accounts, OAuth, or per-user quotas yet (accounts are Phase 2; OAuth stays out of v1).
+- D1 is the event store. The year files in `public/data/events/` are frozen (imported by migration `0002`); do not edit them.
+- The board reads `GET /api/events` for the From/To range, then filters Search and Category in the browser with `filterEvents`.
+- Submit an event posts to the same-origin `api/submissions`. The Worker opens a GitHub issue labeled `submission` (Phase 1 adds a `pending` D1 row). An event is public when its D1 row is `published`.
 - A duplicate is the same normalized name and date, or the same normalized registration URL and date. A different day is allowed.
 - Categories come from `public/lib/categories.js` and stay alphabetical. Do not hardcode them.
 - Import validation and duplicate checks from `public/lib`. Do not copy them.
 - `GITHUB_TOKEN` is a Worker secret. Never commit it or `.dev.vars`.
-- Keep asset URLs relative. Pages deploys `public/` and does not update the Worker.
-- After a behavior change, run `npm test`.
+- Keep asset URLs relative (fonts are the one absolute exception, for `404.html`). Deploys run only in CI.
+- Run locally with `npm run worker:dev -- --env dev` after applying local D1 migrations. After a behavior change, run `npm test`.

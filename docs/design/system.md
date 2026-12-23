@@ -154,7 +154,7 @@ Today's CSS uses 15 different sizes between 0.7rem and 1.7rem. The scale folds t
 | `--text-lg` | `1.05rem` | 16.8 | `.tagline` |
 | `--text-xl` | `1.15rem` | 18.4 | `.event-name`, `.event-name-btn` |
 | `--text-2xl` | `1.6rem` | 25.6 | 1.55 (`.event-dialog h2`, local `.detail-dialog h2`), 1.6 (`.icon-close` glyph), 1.7 (detail.css `.detail-dialog h2`) |
-| `--text-display` | `clamp(2.6rem, 7vw, 4.4rem)` | 41.6 to 70.4 | `.brand` |
+| `--text-display` | `clamp(2rem, min(max(2.6rem, 7vw), 12vw - 0.4rem), 4.4rem)` | 32 to 70.4 (41.6 from about 400px wide; smaller below so the wordmark fits) | `.brand` |
 
 **Inputs must be `--text-md` (16px).** Today they are 0.98rem, which is 15.68px. iOS Safari zooms the page when it focuses any input under 16px. That breaks the mobile-first rule.
 
@@ -604,7 +604,7 @@ This is the target token block for `styles.css`. It is not applied yet. The firs
   --text-lg: 1.05rem;
   --text-xl: 1.15rem;
   --text-2xl: 1.6rem;
-  --text-display: clamp(2.6rem, 7vw, 4.4rem);
+  --text-display: clamp(2rem, min(max(2.6rem, 7vw), 12vw - 0.4rem), 4.4rem);
   --weight-regular: 400;
   --weight-medium: 500;
   --weight-semibold: 600;
