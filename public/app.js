@@ -532,14 +532,22 @@ async function loadBoard({ userChange = false } = {}) {
   const dates = { from: filterFrom.value, to: filterTo.value, today };
   const query = eventsQuery(dates);
   setRangeError(query === null);
-  activeRequest?.abort();
-  const ticket = ++requestTicket;
   if (query === null) {
-    // From after To never reaches the API; the board stays as it was.
-    endBusy();
-    if (dataRange) rerenderBoard();
+    // From after To never reaches the API; the board stays as it was. A pending date change is
+    // dropped. With no data yet, an in-flight first load (for the earlier, valid dates) is left
+    // to finish, so the board doesn't sit on "Loading events…" until the dates are fixed.
+    focusCountOnLoad = false;
+    if (dataRange || !activeRequest) {
+      activeRequest?.abort();
+      ++requestTicket;
+      endBusy();
+      if (dataRange) rerenderBoard();
+      else if (loadError) renderError(loadError); // re-enables Try again
+    }
     return;
   }
+  activeRequest?.abort();
+  const ticket = ++requestTicket;
 
   const controller = new AbortController();
   activeRequest = controller;

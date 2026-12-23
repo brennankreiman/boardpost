@@ -17,5 +17,5 @@ Read `AGENTS.md` before changing the board, the year files, or the submission Wo
 - Categories come from `public/lib/categories.js` and stay alphabetical. Do not hardcode them.
 - Import validation and duplicate checks from `public/lib`. Do not copy them.
 - `GITHUB_TOKEN` is a Worker secret. Never commit it or `.dev.vars`.
-- Keep asset URLs relative (fonts are the one absolute exception, for `404.html`). Deploys run only in CI.
+- Page assets use relative URLs; root-absolute URLs (such as `/fonts/`) are fine on the Worker origin. Deploys run only in CI.
 - Run locally with `npm run worker:dev -- --env dev` after applying local D1 migrations. After a behavior change, run `npm test`.

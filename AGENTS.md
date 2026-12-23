@@ -25,9 +25,9 @@ Do not reintroduce or reverse these unless the task says to. Each one marked *Pl
 - The review queue is GitHub issues labeled `submission`, not an in-app admin screen.
   *Planned reversal: Phase 1 (P1-API-6, P1-ORC-1) ends the issue queue, and bots moderate through the service-token moderation API. Phase 2 (P2-API-3, P2-FE-2) adds the in-app admin queue.*
 - ~~An event is public only after its object is merged into a year file.~~ *Reversed in Phase 1:* an event is public when its D1 row is `published`.
-- The visitor never sees GitHub. The form stays on the board and the Worker response is `{ "ok": true }` with no issue URL.
-  *Not reversed. The Phase 1 contract (P1-API-1) may change the response body, but visitors still never see GitHub.*
-- Asset URLs stay relative (`styles.css`, `app.js`). The one exception is `/fonts/fonts.css` and its font files, which are absolute because `public/404.html` is served at any path.
+- The visitor never sees GitHub. The form stays on the board, and the 201 body is `{ "ok": true }` (plus `nearMatch: true` on a near match) with no issue URL or id.
+  *Not reversed.*
+- Page assets use relative URLs (`styles.css`, `app.js`). Root-absolute URLs are fine now that the site is served only from the Worker origin (Pages and its `/boardpost/` subpath are retired). The fonts use them: `/fonts/fonts.css` and its files are absolute because `public/404.html` is served at any path.
 - Validation and duplicate detection live in `public/lib` and are imported by the browser, the Worker, and the tests. Do not copy that logic into a second implementation.
   *Not reversed.*
 - ~~Hosting on GitHub Pages with a separate `*.workers.dev` Worker.~~ *Reversed in Phase 0:* the site is the Worker's static assets on `boardpost.app` (production) and `staging.boardpost.app`, with CI deploys. GitHub Pages is retired.

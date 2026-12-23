@@ -158,7 +158,7 @@ Triggered by a network failure, `5xx`, timeout, or a body that isn't JSON.
 - Its container has `role="alert"` and stays in the page, empty, so filling it is announced once. Try again behaves as in 3.5 and keeps focus on a second failure.
 - It disappears on the next successful response.
 
-**From after To** never reaches the API. Both date fields get `aria-invalid="true"` and `aria-describedby` the field error, which shows under the filter row and reads "End date must be on or after the start date." (system §6.7). The board stays as it was. No request goes out.
+**From after To** never reaches the API. If it happens before the first response arrives, that first request (for the earlier, valid dates) is left to finish, so the board fills in instead of staying on "Loading events…". If there is no data and no request in flight (ERROR), the ERROR panel stays and Try again does nothing until the dates are fixed. Both date fields get `aria-invalid="true"` and `aria-describedby` the field error, which shows under the filter row and reads "End date must be on or after the start date." (system §6.7). The board stays as it was. No request goes out.
 
 ### 3.7 Deep link to an event that isn't loaded
 
@@ -235,7 +235,7 @@ Run on the events board, at 360px and 1280px, keyboard only for the focus checks
 1. First load under 300ms: no skeleton appears, and the result count goes from "Loading events…" to "`N` events".
 2. Throttled (Slow 3G): three skeleton rows appear after 300ms, and `#board[aria-busy="true"]` is set during the load.
 3. Typing in Search, or changing Category, makes **no** network request (check DevTools Network).
-4. Changing From fires one request after 180ms. Changing it twice quickly fires two, and only the second response renders.
+4. Changing From fires one request after 180ms. Two changes within 180ms fire one request (the debounce restarts). Two changes more than 180ms apart fire two, and only the second response renders, even if the first arrives later.
 5. EMPTY_BOARD setup with default filters shows EMPTY_BOARD copy and **no** Clear filters button.
 6. A search with no matches shows EMPTY_FILTERED. Activating its Clear filters resets all filters, and focus lands on the result count.
 7. `api/events` blocked: ERROR shows. Try again re-requests. On a second failure, focus stays on Try again.
