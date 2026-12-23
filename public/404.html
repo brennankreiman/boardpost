@@ -11,15 +11,10 @@
       at the requested URL. A relative URL here resolves against that path, so
       /foo/bar would load /foo/styles.css. The page is therefore self-contained:
       CSS is inline, the grain is a data URI, and no relative asset URLs are used.
-      Fonts are the same absolute Google Fonts URL as index.html.
+      Fonts are the self-hosted /fonts/fonts.css, by absolute URL like index.html.
       Tokens follow docs/design/system.md section 8.
     -->
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=DM+Sans:opsz,wght@9..40,400;9..40,600;9..40,700&family=Syne:wght@700;800&display=swap"
-      rel="stylesheet"
-    />
+    <link rel="stylesheet" href="/fonts/fonts.css" />
     <style>
       :root {
         --color-text: #12160f;

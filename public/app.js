@@ -1,8 +1,23 @@
 import { filterEvents, todayISODate } from "./lib/filter-events.js";
 import { listCategories } from "./lib/categories.js";
-import { selectYears } from "./lib/select-years.js";
 import { eventIdFromSearch, searchWithEventId, usesDesktopDetail } from "./lib/event-detail.js";
 import { submissionErrorMessage, submissionUrl } from "./submission-endpoint.js";
+import {
+  COPY,
+  DATE_DEBOUNCE_MS,
+  EVENTS_URL,
+  REQUEST_TIMEOUT_MS,
+  SEARCH_DEBOUNCE_MS,
+  SKELETON_DELAY_MS,
+  emptyKind,
+  errorCopy,
+  errorKind,
+  eventsQuery,
+  filtersSet,
+  queryRange,
+  readEventsResponse,
+  resultCountText,
+} from "./board-data.js";
 import {
   DETAIL_STATE_KEY,
   detailTreatment,
@@ -17,6 +32,9 @@ const filterQ = document.getElementById("filter-q");
 const filterCategory = document.getElementById("filter-category");
 const filterFrom = document.getElementById("filter-from");
 const filterTo = document.getElementById("filter-to");
+const rangeError = document.getElementById("filter-range-error");
+const refreshNotice = document.getElementById("refresh-notice");
+const statusNotice = document.getElementById("status-notice");
 const openFormBtn = document.getElementById("open-form");
 const dialog = document.getElementById("event-dialog");
 const form = document.getElementById("event-form");
@@ -49,6 +67,18 @@ const dateFmt = new Intl.DateTimeFormat("en-US", {
 
 let fetchedEvents = [];
 let visibleEvents = [];
+// Board data state (board-states.md section 3). dataRange is the range of the rows on screen,
+// null until the first successful load. loadError is the ERROR kind while there is no data.
+let dataRange = null;
+let truncated = false;
+let loadError = null;
+let refreshFailed = false;
+let deepLinkMissing = false;
+let defaultRange = { from: "", to: "" };
+let requestTicket = 0;
+let activeRequest = null;
+let busyTimer = null;
+let focusCountOnLoad = false;
 let openEventId = eventIdFromSearch(window.location.search);
 // True while the open detail came from the URL (deep link, Back/Forward), not a click.
 let openedViaUrl = Boolean(openEventId);
@@ -92,27 +122,6 @@ function loadCategories() {
     filterCategory.insertAdjacentHTML("beforeend", option);
     formCategory.insertAdjacentHTML("beforeend", option);
   }
-}
-
-async function loadEvents() {
-  const indexRes = await fetch("data/events/index.json");
-  if (!indexRes.ok) throw new Error("Failed to load event index");
-  const index = await indexRes.json();
-  const years = selectYears(index.years, {
-    from: filterFrom.value,
-    to: filterTo.value,
-    today: todayISODate(),
-  });
-
-  const groups = await Promise.all(
-    years.map(async (year) => {
-      const res = await fetch(`data/events/${year}.json`);
-      if (!res.ok) throw new Error(`Failed to load ${year} events`);
-      return res.json();
-    })
-  );
-
-  return groups.flat();
 }
 
 function findFetchedEvent(id) {
@@ -195,15 +204,74 @@ function nameButton(id) {
   return board.querySelector(`.event-name-btn[data-event-id="${CSS.escape(id)}"]`);
 }
 
+function currentFilters() {
+  return {
+    q: filterQ.value,
+    category: filterCategory.value,
+    from: filterFrom.value,
+    to: filterTo.value,
+  };
+}
+
+function renderEmpty() {
+  const kind = emptyKind({
+    fetchedCount: fetchedEvents.length,
+    filtered: filtersSet(currentFilters(), defaultRange),
+  });
+  if (kind === "board") {
+    resultCount.textContent = COPY.emptyBoardCount;
+    board.innerHTML = `
+      <div class="empty">
+        <p>${COPY.emptyBoardText}</p>
+        <button type="button" class="btn btn-primary" data-open-event-form>Submit an event</button>
+      </div>`;
+    return;
+  }
+  resultCount.textContent = COPY.emptyFilteredCount;
+  board.innerHTML = `
+    <div class="empty">
+      <p>${COPY.emptyFilteredText}</p>
+      <p class="empty-actions">
+        <button type="button" class="btn btn-ghost" data-clear-filters>Clear filters</button>
+        <span>or</span>
+        <button type="button" class="text-btn" data-open-event-form>add an event</button>
+      </p>
+    </div>`;
+}
+
+function renderError(kind) {
+  const copy = errorCopy(kind);
+  const retryHadFocus = document.activeElement?.matches?.("[data-retry]");
+  resultCount.textContent = copy.count;
+  board.innerHTML = `
+    <div class="error-state">
+      <p>${copy.text}</p>
+      <button type="button" class="btn btn-ghost" data-retry>Try again</button>
+    </div>`;
+  // On a failed retry, focus stays on Try again (section 3.5).
+  if (retryHadFocus) board.querySelector("[data-retry]")?.focus();
+}
+
+function renderSkeleton() {
+  const row = `
+    <div class="event-row is-skeleton" aria-hidden="true">
+      <div class="event-main"><span class="skeleton-bar is-wide"></span><span class="skeleton-bar is-pill"></span></div>
+      <div><span class="skeleton-bar"></span></div>
+      <div><span class="skeleton-bar"></span></div>
+      <div><span class="skeleton-bar"></span></div>
+      <div class="event-actions"></div>
+    </div>`;
+  board.innerHTML = row.repeat(3);
+}
+
 function renderEvents(events) {
   visibleEvents = events;
   if (!events.length) {
-    resultCount.textContent = "No events match these filters.";
-    board.innerHTML = `<div class="empty">Try clearing filters, or <button type="button" data-open-event-form>add an event</button>.</div>`;
+    renderEmpty();
     return;
   }
 
-  resultCount.textContent = `${events.length} event${events.length === 1 ? "" : "s"}`;
+  resultCount.textContent = resultCountText(events.length);
   const desktop = usesDesktopDetail(window.innerWidth);
   const rowOpen = currentTreatment() === "row";
 
@@ -334,6 +402,8 @@ function syncDetailTreatment() {
 /** Drop an open detail that can't be shown: unknown id, or a row the visitor filtered away. */
 function reconcileDetail() {
   if (!openEventId || currentTreatment() !== "none") return;
+  // A deep link to an event that isn't in the response (section 3.7).
+  if (openedViaUrl && !findFetchedEvent(openEventId)) deepLinkMissing = true;
   openEventId = null;
   openedViaUrl = false;
   writeEventUrl(null, urlEventId() ? "replace" : "none");
@@ -382,33 +452,159 @@ function closeDetail({ writeHistory = true } = {}) {
   returnFocus(id);
 }
 
-async function refreshBoard({ userChange = false } = {}) {
+function rangeText({ from, to }) {
+  if (from && to) return `${formatDate(from)} – ${formatDate(to)}`;
+  if (from) return `${formatDate(from)} onward`;
+  return `up to ${formatDate(to)}`;
+}
+
+function renderNotices() {
+  const retryHadFocus = refreshNotice.contains(document.activeElement);
+  // Both regions stay in the page and empty (hidden by :empty), so filling one is announced.
+  refreshNotice.innerHTML =
+    refreshFailed && dataRange
+      ? `<p class="board-notice" data-kind="error">
+          <span><span class="notice-icon" aria-hidden="true">!</span> ${COPY.refreshErrorText} Showing results for ${escapeHtml(rangeText(dataRange))}.</span>
+          <button type="button" class="btn btn-ghost btn-compact" data-retry>Try again</button></p>`
+      : "";
+  const status = [];
+  if (deepLinkMissing) {
+    status.push(`<p class="board-notice"><span>${COPY.deepLinkMissing}</span>
+      <button type="button" class="btn btn-ghost btn-compact" data-dismiss-notice>Dismiss</button></p>`);
+  }
+  if (truncated && dataRange) status.push(`<p class="board-notice"><span>${COPY.truncated}</span></p>`);
+  statusNotice.innerHTML = status.join("");
+  // A failed retry keeps focus on Try again; a cleared notice hands focus to the result count.
+  if (retryHadFocus) (refreshNotice.querySelector("[data-retry]") ?? resultCount).focus();
+}
+
+/** Client-side filters (Search, Category) on the last response. Never fetches. */
+function applyFilters({ userChange = false } = {}) {
+  if (!dataRange) return; // nothing loaded yet: the inputs apply when data arrives
+  visibleEvents = filterEvents(fetchedEvents, {
+    category: filterCategory.value,
+    q: filterQ.value.trim(),
+    from: dataRange.from,
+    to: dataRange.to,
+    today: todayISODate(),
+  });
+  // A filter change the visitor made can hide an open row; that closes it, never pops a dialog.
+  if (userChange) openedViaUrl = false;
+  reconcileDetail();
+  rerenderBoard();
+  syncDetailTreatment();
+  renderNotices();
+}
+
+function setRangeError(invalid) {
+  for (const input of [filterFrom, filterTo]) {
+    if (invalid) input.setAttribute("aria-invalid", "true");
+    else input.removeAttribute("aria-invalid");
+  }
+  rangeError.hidden = !invalid;
+}
+
+function startBusy() {
+  clearTimeout(busyTimer);
+  board.setAttribute("aria-busy", "true");
+  if (!dataRange) resultCount.textContent = COPY.loading;
+  // Nothing visible changes for a fast (or cached) response, so it doesn't flash.
+  busyTimer = setTimeout(() => {
+    if (dataRange) {
+      board.classList.add("is-refreshing");
+      resultCount.textContent = COPY.refreshing;
+    } else if (!loadError) {
+      renderSkeleton();
+    }
+  }, SKELETON_DELAY_MS);
+}
+
+function endBusy() {
+  clearTimeout(busyTimer);
+  board.removeAttribute("aria-busy");
+  board.classList.remove("is-refreshing");
+}
+
+/** Fetch the board for the current From and To (server-side params). */
+async function loadBoard({ userChange = false } = {}) {
+  clearTimeout(dateTimer);
+  const today = todayISODate();
+  const dates = { from: filterFrom.value, to: filterTo.value, today };
+  const query = eventsQuery(dates);
+  setRangeError(query === null);
+  activeRequest?.abort();
+  const ticket = ++requestTicket;
+  if (query === null) {
+    // From after To never reaches the API; the board stays as it was.
+    endBusy();
+    if (dataRange) rerenderBoard();
+    return;
+  }
+
+  const controller = new AbortController();
+  activeRequest = controller;
+  let timedOut = false;
+  const timeout = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, REQUEST_TIMEOUT_MS);
+  startBusy();
+
   try {
-    fetchedEvents = await loadEvents();
-    const events = filterEvents(fetchedEvents, {
-      category: filterCategory.value,
-      q: filterQ.value.trim(),
-      from: filterFrom.value,
-      to: filterTo.value,
-      today: todayISODate(),
+    const res = await fetch(`${EVENTS_URL}${query}`, {
+      signal: controller.signal,
+      headers: { Accept: "application/json" },
     });
-    // A filter change the visitor made can hide an open row; that closes it, never pops a dialog.
-    if (userChange) openedViaUrl = false;
-    visibleEvents = events;
-    reconcileDetail();
-    rerenderBoard();
-    syncDetailTreatment();
+    const body = await res.json().catch(() => null);
+    const data = readEventsResponse(res.status, body);
+    if (ticket !== requestTicket) return;
+    fetchedEvents = data.events;
+    truncated = data.truncated;
+    dataRange = queryRange(dates);
+    loadError = null;
+    refreshFailed = false;
+    endBusy();
+    applyFilters({ userChange });
+    if (focusCountOnLoad) resultCount.focus();
   } catch (err) {
+    if (ticket !== requestTicket) return; // superseded by a newer request
+    endBusy();
     console.error(err);
-    resultCount.textContent = "Could not load events.";
-    board.innerHTML = `<div class="error-state">Something went wrong loading the board.</div>`;
+    if (dataRange) {
+      // REFRESH_ERROR: keep the stale rows and say which range they cover.
+      refreshFailed = true;
+      rerenderBoard();
+      renderNotices();
+    } else {
+      loadError = errorKind({ online: navigator.onLine, timedOut });
+      renderError(loadError);
+    }
+  } finally {
+    clearTimeout(timeout);
+    if (activeRequest === controller) activeRequest = null;
+    focusCountOnLoad = false;
   }
 }
 
-let debounceTimer;
-function scheduleRefresh() {
-  clearTimeout(debounceTimer);
-  debounceTimer = setTimeout(() => refreshBoard({ userChange: true }), 180);
+function retryLoad(button) {
+  if (button.getAttribute("aria-disabled") === "true") return;
+  // aria-disabled, not disabled: a disabled button drops focus, and focus must stay on it.
+  button.setAttribute("aria-disabled", "true");
+  if (!dataRange) resultCount.textContent = COPY.loading;
+  focusCountOnLoad = true;
+  loadBoard();
+}
+
+let dateTimer;
+function scheduleLoad() {
+  clearTimeout(dateTimer);
+  dateTimer = setTimeout(() => loadBoard({ userChange: true }), DATE_DEBOUNCE_MS);
+}
+
+let searchTimer;
+function scheduleFilter() {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(() => applyFilters({ userChange: true }), SEARCH_DEBOUNCE_MS);
 }
 
 function defaultToDate(now = new Date()) {
@@ -417,19 +613,44 @@ function defaultToDate(now = new Date()) {
 }
 
 function applyDefaultDateRange() {
-  filterFrom.value = todayISODate();
-  filterTo.value = defaultToDate();
+  defaultRange = { from: todayISODate(), to: defaultToDate() };
+  filterFrom.value = defaultRange.from;
+  filterTo.value = defaultRange.to;
 }
 
 function clearFilters() {
-  clearTimeout(debounceTimer);
+  clearTimeout(searchTimer);
+  const datesChanged = filterFrom.value !== defaultRange.from || filterTo.value !== defaultRange.to;
   filterQ.value = "";
   filterCategory.value = "All";
   applyDefaultDateRange();
-  refreshBoard({ userChange: true });
+  // Only a date change needs a request; Search and Category are client-side.
+  if (datesChanged || !dataRange || refreshFailed) loadBoard({ userChange: true });
+  else applyFilters({ userChange: true });
 }
 
 document.getElementById("clear-filters").addEventListener("click", clearFilters);
+
+function onNoticeClick(event) {
+  const target = event.target instanceof Element ? event.target : null;
+  const retry = target?.closest("[data-retry]");
+  if (retry) {
+    retryLoad(retry);
+    return;
+  }
+  if (target?.closest("[data-dismiss-notice]")) {
+    deepLinkMissing = false;
+    renderNotices();
+    resultCount.focus();
+  }
+}
+refreshNotice.addEventListener("click", onNoticeClick);
+statusNotice.addEventListener("click", onNoticeClick);
+
+// Back online after an offline (or any) failure: retry once, automatically.
+window.addEventListener("online", () => {
+  if (loadError || refreshFailed) loadBoard();
+});
 
 function setFormNote(message, kind) {
   if (!message) {
@@ -473,6 +694,17 @@ board.addEventListener("click", (event) => {
   if (!target) return;
   if (target.closest("[data-open-event-form]")) {
     openEventForm();
+    return;
+  }
+  if (target.closest("[data-clear-filters]")) {
+    clearFilters();
+    // The button is gone after the re-render, so focus moves to the result count.
+    resultCount.focus();
+    return;
+  }
+  const retry = target.closest("[data-retry]");
+  if (retry) {
+    retryLoad(retry);
     return;
   }
   if (target.closest(".detail-dismiss")) {
@@ -522,6 +754,13 @@ window.addEventListener("popstate", () => {
   if (id === openEventId) return;
   if (!id) {
     closeDetail({ writeHistory: false });
+    return;
+  }
+  if (dataRange && !findFetchedEvent(id)) {
+    closeDetail({ writeHistory: false });
+    deepLinkMissing = true;
+    writeEventUrl(null, "replace");
+    renderNotices();
     return;
   }
   openDetail(id, { viaUrl: true, writeHistory: false });
@@ -574,12 +813,14 @@ form.addEventListener("submit", async (event) => {
   }
 });
 
-for (const el of [filterQ, filterCategory, filterFrom, filterTo]) {
-  el.addEventListener("input", scheduleRefresh);
-  el.addEventListener("change", scheduleRefresh);
+filterQ.addEventListener("input", scheduleFilter);
+filterCategory.addEventListener("change", () => applyFilters({ userChange: true }));
+for (const el of [filterFrom, filterTo]) {
+  el.addEventListener("input", scheduleLoad);
+  el.addEventListener("change", scheduleLoad);
 }
 
 loadCategories();
 applyDefaultDateRange();
-await refreshBoard();
+await loadBoard();
 revealExpandedRow();

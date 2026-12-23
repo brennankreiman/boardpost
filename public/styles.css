@@ -457,7 +457,7 @@ main {
 .btn:focus-visible,
 .icon-close:focus-visible,
 .event-name-btn:focus-visible,
-.empty button:focus-visible {
+.text-btn:focus-visible {
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
 }
@@ -487,24 +487,145 @@ main {
   background: #2c3b22;
 }
 
-.empty button {
+/* Inline text action ("add an event"). Still a 44px target (D32). */
+.text-btn {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height);
   border: none;
-  padding: 0;
+  border-radius: 4px;
+  padding: 0 var(--space-3xs);
   background: none;
   color: var(--lane);
   font: inherit;
   font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
   cursor: pointer;
 }
 
 .empty,
 .error-state {
-  padding: 2.5rem 1.25rem;
+  padding: var(--space-2xl) var(--space-lg);
   text-align: center;
   color: var(--muted);
   border: 1px dashed var(--line);
   border-radius: var(--radius);
-  background: rgba(255, 255, 255, 0.35);
+  background: var(--color-surface-subtle);
+}
+
+.empty p,
+.error-state p {
+  margin: 0;
+}
+
+.empty .btn,
+.error-state .btn,
+.empty-actions {
+  margin-top: var(--space-sm);
+}
+
+.empty-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-2xs) var(--space-xs);
+}
+
+.empty-actions .btn {
+  margin-top: 0;
+}
+
+/* Phase 1 board states (docs/design/phase-1/board-states.md section 5). */
+.board.is-refreshing {
+  opacity: 0.6;
+  transition: opacity var(--duration-base) var(--ease);
+}
+
+.event-row.is-skeleton {
+  pointer-events: none;
+}
+
+.event-row.is-skeleton:hover {
+  transform: none;
+  background: var(--color-surface);
+  border-color: var(--line);
+}
+
+.skeleton-bar {
+  display: block;
+  width: 70%;
+  height: 0.9rem;
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-alt);
+}
+
+.skeleton-bar.is-wide {
+  width: 85%;
+  height: 1.15rem;
+}
+
+.skeleton-bar.is-pill {
+  width: 5rem;
+  margin-top: var(--space-xs);
+  border-radius: var(--radius-pill);
+}
+
+.board-notices {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  margin-top: var(--space-xs);
+}
+
+.board-notices:empty {
+  display: none;
+}
+
+.board-meta .board-notice {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2xs) var(--space-xs);
+  margin: 0;
+  padding: var(--space-xs) var(--space-sm);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  font-size: var(--text-sm);
+}
+
+.board-meta .board-notice[data-kind="error"] {
+  color: var(--color-danger);
+  font-weight: var(--weight-semibold);
+}
+
+.notice-icon {
+  font-weight: var(--weight-bold);
+}
+
+.board-notice .btn {
+  margin-left: auto;
+}
+
+.btn-compact {
+  padding: var(--button-pad-compact);
+}
+
+.field-error {
+  margin: 0;
+  color: var(--color-danger);
+  font-size: var(--text-sm);
+  font-weight: var(--weight-semibold);
+}
+
+.filter-range-error {
+  grid-column: 1 / -1;
+}
+
+.field input[aria-invalid="true"] {
+  border-color: var(--color-danger);
 }
 
 .event-dialog {
