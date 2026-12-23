@@ -94,6 +94,64 @@ curl -s -X POST "$BASE/api/moderation/$ID/unpublish" \
 
 The event moves to `cancelled` and leaves `GET /api/events` and the board. There is no republish in Phase 1. If the event comes back, it is submitted again.
 
+## 5. Restore from an R2 backup
+
+Use this only if published events are lost or damaged in D1, for example after a bad migration or a mistaken bulk change. To take down or put back a single event, use sections 2 and 4.
+
+`scripts/restore-from-r2.js` reads one nightly backup and compares it with the env's D1. By default it only prints what it would change. It writes only with `--write`. The backup holds only the events that were published on that night, so:
+
+| The backup's event, in D1 now | What the restore does |
+| --- | --- |
+| missing | inserts it as `published` (`published_by` `admin:restore`, `published_at` the restore time) |
+| `published`, same fields | nothing |
+| `published`, different fields | sets the fields back to the backup's (revision + 1) |
+| `pending` or `rejected` | nothing; reported as skipped |
+| `cancelled` (taken down after the backup) | nothing; reported as skipped. Phase 1 has no republish (section 4), so if it should be public again it is submitted again |
+| same date and name or URL as another live event | nothing; reported as skipped |
+
+- **Rows not in the backup:** any row in D1 that isn't in the backup stays exactly as it is, whatever its status. That includes events published after the backup.
+- **Never changed:** a restore never deletes a row, never changes a status, and never drops or alters a table.
+- **Logging:** each restored row gets a `moderation_log` entry with actor `admin:restore`.
+- **Safe to repeat:** running the same restore twice changes nothing the second time.
+
+**Pick the backup.** In the Cloudflare dashboard, open R2, then `boardpost-backups-production` (or `-staging`), then `snapshots/`. Pick the last date from before the damage. Prefer a dated snapshot to `latest`, because `latest/` is rewritten at 03:17 UTC every night. If the published events were wiped, the next nightly run makes `latest/` empty too (see the nightly backup note below).
+
+**Run it** from an up-to-date checkout of the default branch, after `npm install`, logged in with `npx wrangler login`:
+
+1. **Rehearse on staging (optional).** This shows the output format:
+
+   ```sh
+   node scripts/restore-from-r2.js --snapshot 2027-03-10 --env staging --remote
+   ```
+
+2. **Dry run on production.** Read the whole output:
+
+   ```sh
+   node scripts/restore-from-r2.js --snapshot 2027-03-10 --env production --remote
+   ```
+
+   - It lists every insert (`+`), every row that would be set back (`~`, with the changed fields), and every skip (`!`, with the reason).
+   - It also counts the rows it leaves alone.
+   - If anything looks wrong, stop here. Nothing has been written.
+
+3. **Write.**
+
+   ```sh
+   node scripts/restore-from-r2.js --snapshot 2027-03-10 --env production --remote --write
+   ```
+
+   - It prints the same diff, then asks you to type `production` to continue.
+   - At the end it prints `Wrote N of N rows`. If a row changed between the dry run and the write, for example because someone took it down meanwhile, it is left alone and listed. Run the dry run again to see why.
+
+4. **Check the board.** Open https://boardpost.app. Its cache can lag by a minute.
+
+The script runs wrangler for you:
+
+- `r2 object get` reads the backup.
+- `d1 execute` reads the events and then applies the restore.
+
+So your wrangler login needs read access to the bucket and write access to the database. Without `--remote` the script works on the local dev database and bucket (`wrangler dev --local`); that is how it is tested.
+
 ## Notes
 
 - **Idempotency-Key:**
