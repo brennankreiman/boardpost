@@ -189,7 +189,7 @@ export async function retryGithubIssues(env, { githubFetch = fetch, now = new Da
       description: row.description ?? undefined,
       moreInfoUrl: row.more_info_url ?? undefined,
     });
-    if (await openIssueFor(env, record, await nearMatchesFor(env, row), githubFetch)) {
+    if (await openIssueFor(env, record, await nearMatchesFor(env, row), githubFetch, { reuseExisting: true })) {
       result.created += 1;
     } else {
       result.failed += 1;
@@ -225,30 +225,68 @@ async function nearMatchesFor(env, row) {
   }
 }
 
-/** Opens the issue and records its number. Returns true when the number is recorded. */
-async function openIssueFor(env, record, near, githubFetch) {
+/**
+ * Opens the issue and records its number. Returns true when the number is recorded.
+ * With `reuseExisting` (the nightly retry), it first looks for an issue already opened for this
+ * row (one whose number was never recorded) and records that one instead of opening a second.
+ */
+async function openIssueFor(env, record, near, githubFetch, { reuseExisting = false } = {}) {
   if (!githubConfigured(env)) {
     console.log(JSON.stringify({ message: "github issue skipped: not configured", id: record.id }));
     return false;
   }
 
-  let issue;
-  try {
-    issue = await createIssue(env, record, near, githubFetch);
-  } catch (err) {
-    console.error(JSON.stringify({ message: "failed to create issue", id: record.id, error: errorMessage(err) }));
-    return false;
+  let issue = null;
+  if (reuseExisting) {
+    try {
+      const number = await findExistingIssue(env, record.id, githubFetch);
+      if (number != null) issue = { number, reused: true };
+    } catch (err) {
+      // Without the lookup a new issue could be a duplicate, so this row waits for the next run.
+      console.error(JSON.stringify({ message: "failed to look up an existing issue", id: record.id, error: errorMessage(err) }));
+      return false;
+    }
+  }
+
+  if (!issue) {
+    try {
+      issue = await createIssue(env, record, near, githubFetch);
+    } catch (err) {
+      console.error(JSON.stringify({ message: "failed to create issue", id: record.id, error: errorMessage(err) }));
+      return false;
+    }
   }
 
   try {
     await env.DB.prepare(RECORD_ISSUE_SQL).bind(issue.number, record.id).run();
   } catch (err) {
-    // The issue exists but the row does not know it; a retry would open a second issue.
+    // The issue exists but the row does not know it. The next retry finds it by its marker.
     console.error(JSON.stringify({ message: "failed to record issue number", id: record.id, issue: issue.number, error: errorMessage(err) }));
     return false;
   }
-  console.log(JSON.stringify({ message: "issue created", id: record.id, issue: issue.number }));
+  console.log(JSON.stringify({ message: issue.reused ? "existing issue recorded" : "issue created", id: record.id, issue: issue.number }));
   return true;
+}
+
+/** The hidden line in every review issue that ties it to its D1 row. */
+export function issueMarker(id) {
+  return `<!-- boardpost-event-id: ${id} -->`;
+}
+
+/**
+ * The number of an open or closed issue already opened for `id`, or null. Matches the marker, or
+ * the JSON `"id"` line for issues opened before the marker existed. Throws when the search fails.
+ * Retried rows are at least RETRY_MIN_AGE_MS old, which gives GitHub's search index time to catch up.
+ */
+async function findExistingIssue(env, id, githubFetch) {
+  const query = `repo:${repoPath(env)} is:issue in:body "${id}"`;
+  const response = await github(env, githubFetch, `/search/issues?q=${encodeURIComponent(query)}&per_page=20`);
+  if (!response.ok) throw new Error(`search ${response.status}`);
+  const { items = [] } = await response.json();
+  const marker = issueMarker(id);
+  const jsonId = `"id": "${id}"`;
+  const match = items.find((item) => !item.pull_request && typeof item.body === "string" && (item.body.includes(marker) || item.body.includes(jsonId)));
+  return match ? match.number : null;
 }
 
 /** GitHub is used only when the token and the repo are all set. Staging leaves the repo empty. */
@@ -298,6 +336,7 @@ async function createIssue(env, record, near, githubFetch) {
       `Possible near duplicate (a hint, not a block): ${near.map((match) => `\`${match.id}\` (${match.status})`).join(", ")}.`
     );
   }
+  lines.push("", issueMarker(record.id));
   const body = lines.join("\n");
 
   const labeled = await github(env, githubFetch, `/repos/${repoPath(env)}/issues`, {
