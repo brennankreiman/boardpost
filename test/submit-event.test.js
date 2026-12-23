@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import worker, { handleRequest } from "../worker/index.js";
 import { retryGithubIssues, RETRY_BATCH } from "../worker/submissions.js";
 import { normalizeName, normalizeUrl } from "../public/lib/duplicates.js";
-import { createD1, hasSqlite } from "./helpers/d1-sqlite.js";
+import { createD1, hasSqlite } from "./fakes/d1.js";
 
 const baseEnv = {
   GITHUB_TOKEN: "test-token",
@@ -296,6 +296,24 @@ describe("POST /api/submissions into D1", { skip: !hasSqlite && "node:sqlite is 
     assert.equal(again.status, 201);
   });
 
+  it("answers 503 when the duplicate read fails, before any insert", async () => {
+    const { db, env } = setup();
+    db.failNext({ match: /^SELECT .* FROM events WHERE board = \?/ });
+    const response = await handleRequest(request(submission), env);
+    assert.equal(response.status, 503);
+    assert.equal(rows(db).length, 0);
+  });
+
+  it("issue created but recording its number fails: still 201, and the NULL marker stays for the retry", async () => {
+    const { db, env } = setup();
+    db.failNext({ match: "UPDATE events SET github_issue_number" });
+    const { githubFetch, issueCalls } = githubMock({ number: 12 });
+    const response = await handleRequest(request(submission), env, githubFetch);
+    assert.equal(response.status, 201);
+    assert.equal(issueCalls().length, 1);
+    assert.equal(rows(db)[0].github_issue_number, null);
+  });
+
   it("falls back to an unlabeled issue when the label is refused (422), as in Phase 0", async () => {
     const { db, env } = setup();
     const { githubFetch, issueCalls } = githubMock({ failLabeledWith: 422, number: 9 });
@@ -307,14 +325,9 @@ describe("POST /api/submissions into D1", { skip: !hasSqlite && "node:sqlite is 
 
   it("answers 503 unavailable with the Phase 0 wording when the D1 write fails", async () => {
     const { db, env } = setup();
-    const broken = {
-      prepare(sql) {
-        if (sql.startsWith("INSERT")) return { bind: () => ({ run: async () => { throw new Error("D1_ERROR: disk I/O"); } }) };
-        return db.prepare(sql);
-      },
-    };
+    db.failNext({ match: "INSERT INTO events" });
     const { githubFetch, calls } = githubMock();
-    const response = await handleRequest(request(submission), { ...env, DB: broken }, githubFetch);
+    const response = await handleRequest(request(submission), env, githubFetch);
     assert.equal(response.status, 503);
     assert.deepEqual(await response.json(), { error: { code: "unavailable", message: "Could not submit the event. Try again." } });
     assert.equal(calls.length, 0);
@@ -373,6 +386,17 @@ describe("nightly GitHub issue retry", { skip: !hasSqlite && "node:sqlite is not
     pending(db, "evt-0000000a", "2027-01-09T09:00:00.000Z", { updated_at: "2027-01-09T09:00:00.000Z" });
     await retryGithubIssues(env, { githubFetch: githubMock().githubFetch, now });
     assert.equal(db.sqlite.prepare("SELECT updated_at FROM events").get().updated_at, "2027-01-09T09:00:00.000Z");
+  });
+
+  it("a failed issue-number update stops the run and leaves the NULL marker for the next one", async () => {
+    const { db, env } = setup();
+    pending(db, "evt-00000001", "2027-01-09T09:00:00.000Z");
+    pending(db, "evt-00000002", "2027-01-09T10:00:00.000Z");
+    db.failNext({ match: "UPDATE events SET github_issue_number" });
+    const { githubFetch } = githubMock({ number: 30 });
+    assert.deepEqual(await retryGithubIssues(env, { githubFetch, now }), { attempted: 1, created: 0, failed: 1 });
+    // A failed record stops the run like a GitHub failure; the next run picks both rows up again.
+    assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM events WHERE github_issue_number IS NULL").get().n, 2);
   });
 
   it("stops at the first GitHub failure and leaves the rest for the next run", async () => {
