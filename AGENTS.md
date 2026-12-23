@@ -47,13 +47,13 @@ For local development, run `npx wrangler d1 migrations apply DB --local --env de
 
 1. **Add an event** opens `<dialog id="event-dialog">`. Fields: name, event date, register-by date, cost, category, and optional location, description, registration URL, and more info URL.
 2. `public/app.js` posts JSON to the relative `api/submissions` (`public/submission-endpoint.js`; its `*.github.io` fallback to the legacy Worker is dead code now that Pages is retired).
-3. `worker/router.js` sends it to `handleSubmission` in `worker/submissions.js` (contract: `docs/api/openapi.yaml`). Errors are `{ error: { code, message } }`.
+3. `worker/router.js` sends it to `handleRequest` in `worker/index.js`, which calls `handleSubmission` in `worker/submissions.js` (contract: `docs/api/openapi.yaml`). Errors are `{ error: { code, message } }`.
    - Allows only origins in `ALLOWED_ORIGINS` (`wrangler.jsonc`). Anything else is 403. Preflight from an allowed origin is 204.
    - Rejects a body over 8000 bytes (413) and non-JSON (400).
    - `submissionIssues` (`public/lib/validate-submission.js`) checks required fields, real `YYYY-MM-DD` dates, a known sport and category, the `events` board, the length limits, and http(s) URLs (400 `invalid_submission`).
    - Rejects an exact duplicate of a `pending` or `published` row on the same board and date (409 `duplicate`), using the keys from `public/lib/duplicates.js`. D1's partial unique indexes catch a race. A near match never blocks; the 201 carries `nearMatch: true` and the issue lists the ids.
-   - Inserts the `pending` row (`id` `evt-` plus 8 hex, `source: "submission"`). This is the commit point: after it the visitor always gets 201.
-   - Then opens the issue titled `Event: <name> (<eventDate>)` with label `submission`, and records `github_issue_number`. If GitHub isn't configured (staging) the issue is skipped. If GitHub fails, the number stays NULL and the nightly cron (`17 3 * * *`, `retryGithubIssues`) retries it.
+   - Inserts the `pending` row (`id` `evt-` plus 8 hex, `source: "submission"`). This is the commit point: after it the visitor always gets 201. No D1 binding, or a failed D1 read or write before that point, is 503 `unavailable`.
+   - Then opens the issue titled `Event: <name> (<eventDate>)` with label `submission`, and records `github_issue_number`. If GitHub returns 422 on the label, it retries once without labels. If GitHub isn't configured (staging) the issue is skipped. If GitHub fails, the number stays NULL and the nightly cron (`17 3 * * *`, `retryGithubIssues`) retries it.
 4. On 201 the form says the event was submitted for review. It appears on the board once its D1 row is `published`, which waits for the moderation API (P1-API-6).
 
 `GITHUB_TOKEN` is a Worker secret on production only (fine-grained PAT for `brennankreiman/boardpost`, Issues read and write). It is not in the repo. `.dev.vars` is local only; `.dev.vars.example` is the committed template.
