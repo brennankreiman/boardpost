@@ -771,6 +771,14 @@ main {
   }
 }
 
+/* Below 360px two date fields side by side are under 156px each (136px at 320px), too narrow for a full
+   mm/dd/yyyy value plus the picker icon, so the text clipped. Stack From and To instead. */
+@media (max-width: 359px) {
+  .date-range {
+    grid-template-columns: 1fr;
+  }
+}
+
 /* D33: no entrance animation, hover lift, or transitions for people who ask for less motion. */
 @media (prefers-reduced-motion: reduce) {
   *,
