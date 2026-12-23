@@ -55,13 +55,13 @@ describe("year-file import (0002)", () => {
 });
 
 /**
- * SQL with string literals, quoted identifiers, and comments blanked in one pass, so whichever
+ * SQL with string literals, quoted identifiers ("x", `x`, [x]), and comments blanked in one pass, so whichever
  * starts first wins (a `--` inside a string is not a comment, and a quote inside a comment is
  * not a string).
  */
 function sqlCode(sql) {
-  return sql.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|--[^\n]*|\/\*[\s\S]*?\*\//g, (m) =>
-    m[0] === "'" ? "''" : m[0] === '"' ? '""' : " "
+  return sql.replace(/'(?:[^']|'')*'|"(?:[^"]|"")*"|`[^`]*`|\[[^\]]*\]|--[^\n]*|\/\*[\s\S]*?\*\//g, (m) =>
+    m[0] === "'" ? "''" : m[0] === '"' || m[0] === "`" || m[0] === "[" ? '""' : " "
   );
 }
 
@@ -91,6 +91,8 @@ describe("migrations stay additive", () => {
       `${url}\nINSERT INTO events (name) VALUES ('Drop Bar Classic');`,
       "SELECT 1; /* DROP */",
       'CREATE TABLE t ("drop" TEXT);',
+      "CREATE TABLE t (`drop` TEXT, [rename] TEXT);",
+      "SELECT [drop] FROM t; SELECT `rename` FROM t;",
       "-- don't DROP anything here\nSELECT 1;",
       "INSERT INTO events (name) VALUES ('It''s a drop-in ride');",
     ]) {

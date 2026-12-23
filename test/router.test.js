@@ -50,7 +50,7 @@ describe("routeRequest", () => {
       const handlers = fakeHandlers();
       const res = await routeRequest(new Request(`${host}${path}`), env, handlers);
       assert.equal(res.status, 404, path);
-      assert.deepEqual(await res.json(), { error: "Not found" });
+      assert.deepEqual(await res.json(), { error: { code: "not_found", message: "Not found." } });
       assert.deepEqual(env.ASSETS.calls, [], path);
       assert.deepEqual(handlers.calls, [], path);
     }
@@ -85,7 +85,7 @@ describe("worker default export", () => {
     const env = { ASSETS: fakeAssets() };
     const api = await worker.fetch(new Request(`${host}/api/nope`), env);
     assert.equal(api.status, 404);
-    assert.deepEqual(await api.json(), { error: "Not found" });
+    assert.deepEqual(await api.json(), { error: { code: "not_found", message: "Not found." } });
 
     const page = await worker.fetch(new Request(`${host}/missing.html`), env);
     assert.equal(await page.text(), "asset");

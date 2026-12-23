@@ -1,4 +1,4 @@
-import { CATEGORIES } from "./categories.js";
+import { isKnownSport, listCategories } from "./categories.js";
 import { optionalDetailFields, optionalDetailIssues } from "./event-detail.js";
 import { isISODate } from "./validate-event.js";
 
@@ -14,11 +14,25 @@ function requiredText(value, key, max) {
   return null;
 }
 
-/** Problems with a visitor submission. An id is assigned later, so it is not required. */
+/** Boards a submission may target. `local` is on hold (D-8); the column exists for later. */
+export const SUBMISSION_BOARDS = Object.freeze(["events"]);
+
+/**
+ * Problems with a visitor submission. An id is assigned later, so it is not required.
+ * `sport` is optional (default cycling) and picks the category list. `board` is optional
+ * (default events); any other board is refused.
+ */
 export function submissionIssues(body) {
-  if (!body || typeof body !== "object") return ["Submission must be an object"];
+  if (!body || typeof body !== "object" || Array.isArray(body)) return ["Submission must be an object"];
 
   const issues = [];
+  const sport = body.sport ?? "cycling";
+  const knownSport = typeof sport === "string" && isKnownSport(sport);
+  if (!knownSport) issues.push("sport is not supported");
+  if (body.board != null && !SUBMISSION_BOARDS.includes(body.board)) {
+    issues.push("board must be events");
+  }
+
   for (const key of ["name", "cost"]) {
     const issue = requiredText(body[key], key, LIMITS[key]);
     if (issue) issues.push(issue);
@@ -33,8 +47,8 @@ export function submissionIssues(body) {
 
   if (typeof body.category !== "string" || !body.category.trim()) {
     issues.push("category is required");
-  } else if (!CATEGORIES.includes(body.category)) {
-    issues.push(`category must be one of: ${CATEGORIES.join(", ")}`);
+  } else if (knownSport && !listCategories(sport).includes(body.category)) {
+    issues.push(`category must be one of: ${listCategories(sport).join(", ")}`);
   }
 
   if (body.location != null && body.location !== "") {
@@ -68,4 +82,9 @@ export function submissionRecord(body) {
   if (registrationUrl) record.registrationUrl = registrationUrl;
   Object.assign(record, optionalDetailFields(body));
   return record;
+}
+
+/** Where a valid submission goes: `{ sport, board }` with the defaults applied. */
+export function submissionTarget(body) {
+  return { sport: body?.sport ?? "cycling", board: body?.board ?? "events" };
 }

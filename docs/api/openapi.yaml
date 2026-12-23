@@ -4,15 +4,16 @@ info:
   version: 1.0.0-phase1
   description: |
     Phase 1 contract (P1-API-1), approved by the product owner on 2026-12-14 (decisions A–J).
-    Built so far: `GET /api/events` (P1-API-3) and the year-file import (P1-API-2). The rest is built in later Phase 1 PRs. The design
+    Built so far: `GET /api/events` (P1-API-3), the year-file import (P1-API-2), and
+    `POST /api/submissions` into D1 with the GitHub dual-write (P1-API-4). The rest is built in later Phase 1 PRs. The design
     notes, decisions, data migration, and task plan are in `docs/api/phase-1-contract.md`.
     The schema is `migrations/0001_events.sql`. The Phase 0 contract for the GitHub-issue-only
     submission endpoint is in git history.
 
     Conventions:
     - JSON keys are camelCase everywhere: event fields, query results, and moderation bodies.
-    - Every 4xx and 5xx body is `{ "error": { "code", "message", "detail"?, "state"? } }`.
-      Clients branch on the HTTP status and `error.code`, never on `message`.
+    - Every 4xx and 5xx body is `{ "error": { "code", "message", "detail"?, "state"? } }`,
+      including 404 `not_found` for an unknown `/api` path. Clients branch on the HTTP status and `error.code`, never on `message`.
     - Strings are trimmed before validation. A whitespace-only value counts as missing, and
       length limits apply after trimming. Unknown body properties are ignored and never stored.
     - Validation, categories, and duplicate detection run through the shared `public/lib`
@@ -105,17 +106,25 @@ paths:
       tags: [public]
       summary: Submit an event for review
       description: |
-        1. Checks the origin against `ALLOWED_ORIGINS` (403 `origin_not_allowed`), the body size
-           (413 `too_large`, over 8000 bytes), and that the body is JSON (400 `invalid_json`).
-        2. Validates with `submissionIssues` (400 `invalid_submission`; `detail.issues` lists
-           every problem).
+        1. Checks the method (405 `method_not_allowed`), the origin against `ALLOWED_ORIGINS`
+           (403 `origin_not_allowed`), the body size (413 `too_large`, over 8000 bytes), and that
+           the body is JSON (400 `invalid_json`).
+        2. Validates with `submissionIssues` (400 `invalid_submission`; `message` is the first
+           problem and `detail.issues` lists every problem).
         3. Rejects an exact duplicate of a **pending or published** event on the same board and
-           date (409 `duplicate`; same NFKC name key, or same registration URL key). A near match
-           never blocks; it is only a hint for reviewers.
-        4. Inserts a `pending` row in D1, then opens the GitHub review issue (dual-write, D-10).
-           D1 is the source of truth. If `GITHUB_TOKEN` is unset (staging) or GitHub fails, the
-           submission still succeeds and `githubIssueNumber` stays empty for a retry.
-        5. Returns 201 `{ ok: true }`. The response carries no issue URL or id.
+           date (409 `duplicate`; same NFKC name key, or same registration URL key;
+           `detail.match` is `name` or `url`). The partial unique indexes turn a lost race into
+           the same 409. A near match never blocks; it is only a hint for reviewers.
+        4. Inserts a `pending` row in D1, then opens the GitHub review issue (dual-write, D-10)
+           in the Phase 0 format, with any near matches listed under the JSON. D1 is the source
+           of truth. If GitHub is not configured (staging: no `GITHUB_TOKEN`, empty repo vars)
+           or GitHub fails, the submission still succeeds and `github_issue_number` stays NULL.
+           The nightly cron retries pending submissions with a NULL issue number that are at
+           least 10 minutes old, oldest first, 10 per run; it stops at the first GitHub failure.
+        5. Returns 201 `{ ok: true }`, plus `nearMatch: true` when a near match exists. The
+           response carries no issue URL or id and never names another event.
+
+        Messages keep the Phase 0 wording; the form reads `error.message`.
       requestBody:
         required: true
         content:
@@ -131,13 +140,17 @@ paths:
                 required: [ok]
                 properties:
                   ok: { type: boolean, const: true }
+                  nearMatch:
+                    type: boolean
+                    const: true
+                    description: Present only when a live event on the same board and date is a near match (a hint; the submission is stored).
         "400": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "405": { $ref: "#/components/responses/Error" }
         "409": { $ref: "#/components/responses/Error" }
         "413": { $ref: "#/components/responses/Error" }
         "503":
-          description: "`unavailable`: the D1 write failed. (Today's 502 and 503 GitHub cases no longer reach the visitor.)"
+          description: "`unavailable`: no D1 binding, or the D1 read or write failed. GitHub failures never reach the visitor."
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   /api/moderation/pending:

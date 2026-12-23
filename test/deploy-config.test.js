@@ -29,7 +29,7 @@ describe("wrangler.jsonc environments", () => {
     assert.equal(config.env.production.vars.GITHUB_REPO, "boardpost");
   });
 
-  it("production requires GITHUB_TOKEN; staging does not (submissions 503 until Phase 1)", () => {
+  it("production requires GITHUB_TOKEN; staging does not (its submissions skip the issue)", () => {
     assert.ok(config.env.production.secrets?.required?.includes("GITHUB_TOKEN"));
     assert.equal(config.env.staging.secrets?.required?.includes("GITHUB_TOKEN") ?? false, false);
   });
