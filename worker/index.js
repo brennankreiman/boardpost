@@ -1,4 +1,5 @@
 import { handleEvents } from "./events.js";
+import { handleModeration } from "./moderation/index.js";
 import { routeRequest } from "./router.js";
 import { handleSubmission, retryGithubIssues } from "./submissions.js";
 
@@ -9,6 +10,7 @@ export default {
     return routeRequest(request, env, {
       submissions: (req, workerEnv) => handleRequest(req, workerEnv),
       events: (req, workerEnv) => handleEvents(req, workerEnv),
+      moderation: (req, workerEnv) => handleModeration(req, workerEnv),
     });
   },
 

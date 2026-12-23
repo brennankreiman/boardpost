@@ -1,0 +1,105 @@
+# Moderation runbook: approving and rejecting submissions (Phase 1)
+
+In Phase 1 the moderation API is the only way to publish a submitted event. The year files are frozen (since `0002`), so approving an event no longer means editing a file. Every new submission still opens a GitHub issue labeled `submission`. The issue shows the event's id (`evt-…`) and the two calls below.
+
+Contract: `docs/api/openapi.yaml` (`/api/moderation/*`) and `docs/api/phase-1-contract.md`.
+
+## Before the first use (once per environment)
+
+1. **Set the admin token as a Worker secret.** The secret is named `MODERATION_ADMIN_TOKEN`, with one value per env (checklist A9). Use a long random value, for example from `openssl rand -hex 32`, and keep it in your password manager. Never commit it or paste it into an issue.
+
+   ```sh
+   npx wrangler secret put MODERATION_ADMIN_TOKEN --env staging
+   npx wrangler secret put MODERATION_ADMIN_TOKEN --env production
+   ```
+
+   Use a different value per env. `MODERATION_TOKEN` (the review bot's token) is set the same way when the bot is deployed. Until a token is set, every moderation call answers 401.
+
+## Shell setup (each session)
+
+Read the token without echoing it or saving it to shell history:
+
+```sh
+read -rs BOARDPOST_ADMIN_TOKEN && export BOARDPOST_ADMIN_TOKEN
+BASE=https://staging.boardpost.app        # or https://boardpost.app
+```
+
+## 1. List what is waiting
+
+```sh
+curl -s "$BASE/api/moderation/pending?limit=50" \
+  -H "Authorization: Bearer $BOARDPOST_ADMIN_TOKEN"
+```
+
+- The response is `{"items": [...], "nextCursor": ...}`, oldest first.
+- Each item has the event fields plus:
+  - `id`
+  - `revision`
+  - `githubIssueNumber`
+  - `flag`: the review bot's findings, if it flagged the event
+  - `duplicates`: other live events on the same date. `match` is `name` or `url` for an exact match, or `near` for a hint only.
+- If `nextCursor` is not `null`, there are more items. Repeat the call with `&cursor=<nextCursor>`.
+- `flagged=1` lists only the events the bot sent to human review.
+
+To see one event's id and revision quickly (needs `jq`):
+
+```sh
+curl -s "$BASE/api/moderation/pending?limit=200" -H "Authorization: Bearer $BOARDPOST_ADMIN_TOKEN" \
+  | jq -r '.items[] | "\(.id)  rev \(.revision)  \(.eventDate)  \(.name)  issue #\(.githubIssueNumber)"'
+```
+
+## 2. Publish (approve) an event
+
+Use the event's `id` and current `revision` from the list. `revision` is `1` for every event in Phase 1.
+
+```sh
+ID=evt-xxxxxxxx
+curl -s -X POST "$BASE/api/moderation/$ID/publish" \
+  -H "Authorization: Bearer $BOARDPOST_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: publish-$ID" \
+  -d '{"actor":{"version":"po-curl"},"decision":"approve","expectedRevision":1}'
+```
+
+- **200** returns `{"event": {...}}` with `"status": "published"`. The event is now in `GET /api/events`, so it is on the board (within the 60-second cache). Close the GitHub issue by hand.
+- **409 `duplicate`:** another live event has the same name or registration URL on that date (`error.detail.duplicates`). Reject one of them.
+- **422 `invalid_submission`:** the stored event no longer passes validation (`error.detail.issues`).
+- **409 `not_pending`:** the event was already published, rejected, or cancelled (`error.state`).
+
+## 3. Reject an event
+
+```sh
+ID=evt-xxxxxxxx
+curl -s -X POST "$BASE/api/moderation/$ID/reject" \
+  -H "Authorization: Bearer $BOARDPOST_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: reject-$ID" \
+  -d '{"actor":{"version":"po-curl"},"expectedRevision":1,"reasonCodes":["off_topic"],"publicSummary":"Not an event for this board."}'
+```
+
+- `reasonCodes` takes one or more of `spam`, `off_topic`, `profanity`, `inappropriate`.
+- `publicSummary` is 1 to 280 characters and is kept in the moderation log.
+- A rejected event does not block the same event being submitted again.
+
+## 4. Take a published event down (undo)
+
+```sh
+ID=evt-xxxxxxxx
+curl -s -X POST "$BASE/api/moderation/$ID/unpublish" \
+  -H "Authorization: Bearer $BOARDPOST_ADMIN_TOKEN" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: unpublish-$ID" \
+  -d '{"actor":{"version":"po-curl"},"expectedRevision":1,"publicSummary":"Posted by mistake."}'
+```
+
+The event moves to `cancelled` and leaves `GET /api/events` and the board. There is no republish in Phase 1. If the event comes back, it is submitted again.
+
+## Notes
+
+- **Idempotency-Key:**
+  - Sending the same call again with the same key and the same body returns the first answer. That makes retrying after a network error safe.
+  - Sending a different body with a key already used returns 422 `idempotency_key_reused`. Pick a new key, for example `publish-$ID-2`.
+  - A 401, 403, 404, 429, or 5xx answer is not remembered, so after fixing the cause you can retry with the same key.
+- **Errors:** every error is `{"error": {"code", "message", ...}}`. A 429 carries `Retry-After` in seconds. The limit is 120 calls a minute per token.
+- **Audit:** every call, including refused and unauthenticated ones, is written to the D1 table `moderation_log`.
+- **Bot publishing:** it stays off while the Worker var `BOT_PUBLISH_ENABLED` is `"false"` (the default in every env). The criteria registry also ships empty, so a bot publish is refused even with the switch on. Neither applies to the admin token.

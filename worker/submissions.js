@@ -13,6 +13,7 @@
  */
 
 import { findNearDuplicates, normalizeName, normalizeUrl } from "../public/lib/duplicates.js";
+import { readLimitedBody } from "./body.js";
 import { submissionIssues, submissionRecord, submissionTarget } from "../public/lib/validate-submission.js";
 
 export const MAX_BODY_BYTES = 8000;
@@ -63,7 +64,7 @@ export async function handleSubmission(request, env, { githubFetch = fetch, newI
 
   let raw;
   try {
-    raw = await readLimitedBody(request);
+    raw = await readLimitedBody(request, MAX_BODY_BYTES);
   } catch (err) {
     if (err?.code === "too_large") {
       return errorResponse(413, "too_large", "Submission is too large.", cors);
@@ -167,7 +168,7 @@ export async function retryGithubIssues(env, { githubFetch = fetch, now = new Da
 
   const cutoff = new Date(now.getTime() - RETRY_MIN_AGE_MS).toISOString();
   const { results: rows } = await env.DB.prepare(
-    "SELECT id, name, event_date, registration_deadline, cost_text, category, location, registration_url, " +
+    "SELECT id, board, name, event_date, registration_deadline, cost_text, category, location, registration_url, " +
       "more_info_url, description FROM events WHERE status = 'pending' AND source = 'submission' " +
       "AND github_issue_number IS NULL AND created_at <= ? ORDER BY created_at, id LIMIT ?"
   )
@@ -188,7 +189,7 @@ export async function retryGithubIssues(env, { githubFetch = fetch, now = new Da
       description: row.description ?? undefined,
       moreInfoUrl: row.more_info_url ?? undefined,
     });
-    if (await openIssueFor(env, record, [], githubFetch)) {
+    if (await openIssueFor(env, record, await nearMatchesFor(env, row), githubFetch)) {
       result.created += 1;
     } else {
       result.failed += 1;
@@ -197,6 +198,31 @@ export async function retryGithubIssues(env, { githubFetch = fetch, now = new Da
   }
   console.log(JSON.stringify({ message: "github issue retry", ...result }));
   return result;
+}
+
+/** The near-match hint for a stored row, recomputed for the retry. A failed read only drops the hint. */
+async function nearMatchesFor(env, row) {
+  try {
+    const { results } = await env.DB.prepare(
+      `SELECT ${LIVE_COLUMNS} FROM events WHERE board = ? AND status IN ('pending', 'published') AND event_date = ?`
+    )
+      .bind(row.board, row.event_date)
+      .all();
+    return findNearDuplicates(
+      { id: row.id, board: row.board, name: row.name, eventDate: row.event_date, registrationUrl: row.registration_url },
+      results.map((other) => ({
+        id: other.id,
+        status: other.status,
+        board: row.board,
+        name: other.name,
+        eventDate: other.event_date,
+        registrationUrl: other.registration_url,
+      }))
+    );
+  } catch (err) {
+    console.error(JSON.stringify({ message: "failed to read near matches", id: row.id, error: errorMessage(err) }));
+    return [];
+  }
 }
 
 /** Opens the issue and records its number. Returns true when the number is recorded. */
@@ -247,15 +273,20 @@ function issueRecord(event) {
   return record;
 }
 
-/** The Phase 0 issue (title, body, `submission` label), so the review triage is unchanged. */
+/**
+ * The review issue: the Phase 0 title, `submission` label, and JSON block. The year files are
+ * frozen (0002), so the body points at the moderation API instead of a year file.
+ */
 async function createIssue(env, record, near, githubFetch) {
-  const year = record.eventDate.slice(0, 4);
   const title = `Event: ${record.name} (${record.eventDate})`;
   const lines = [
     "Submitted from the board for review.",
     "",
-    `Add this object to \`public/data/events/${year}.json\`.`,
-    "If that file does not exist, create it and add the year to `public/data/events/index.json`.",
+    `This event is stored as **pending** (\`${record.id}\`). It is not on the board until it is published.`,
+    `- Approve: \`POST /api/moderation/${record.id}/publish\` with the admin token.`,
+    `- Turn down: \`POST /api/moderation/${record.id}/reject\` with the admin token.`,
+    "",
+    "Steps: `docs/api/moderation-runbook.md`. The year files are frozen: do not add this event to them.",
     "",
     "```json",
     JSON.stringify(record, null, 2),
@@ -317,41 +348,6 @@ function errorResponse(status, code, message, cors, headers = {}, detail = null)
   const error = { code, message };
   if (detail) error.detail = detail;
   return json({ error }, status, cors, headers);
-}
-
-async function readLimitedBody(request) {
-  const declared = Number(request.headers.get("Content-Length"));
-  if (Number.isFinite(declared) && declared > MAX_BODY_BYTES) {
-    const error = new Error("body too large");
-    error.code = "too_large";
-    throw error;
-  }
-
-  if (!request.body) return "";
-
-  const reader = request.body.getReader();
-  const chunks = [];
-  let received = 0;
-
-  while (true) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    received += value.byteLength;
-    if (received > MAX_BODY_BYTES) {
-      const error = new Error("body too large");
-      error.code = "too_large";
-      throw error;
-    }
-    chunks.push(value);
-  }
-
-  const bytes = new Uint8Array(received);
-  let offset = 0;
-  for (const chunk of chunks) {
-    bytes.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
-  return new TextDecoder().decode(bytes);
 }
 
 function repoPath(env) {

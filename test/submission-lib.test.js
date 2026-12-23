@@ -58,3 +58,10 @@ describe("near-match hint", () => {
     assert.deepEqual(findNearDuplicates(candidate, others).map((m) => m.id), ["similar"]);
   });
 });
+
+describe("submissionIssues: trimming sport and board", () => {
+  it("trims them like every other string, and a blank value means the default", () => {
+    assert.deepEqual(submissionIssues({ ...valid, sport: " cycling ", board: " events " }), []);
+    assert.deepEqual(submissionTarget({ ...valid, sport: " cycling ", board: "  " }), { sport: "cycling", board: "events" });
+  });
+});

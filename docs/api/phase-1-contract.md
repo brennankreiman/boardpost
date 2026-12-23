@@ -1,6 +1,6 @@
 # Phase 1 contract: D1 event store, public API, moderation API
 
-**Status:** approved by the product owner on 2026-12-14 (decisions A–J in section 9, all as recommended). Built so far: the D1 bindings and the deploy job's migration step (section 5, D1 only), `GET /api/events` (P1-API-3), the year-file import `0002` (P1-API-2, section 6), and `POST /api/submissions` into D1 with the dual-write and its nightly issue retry (P1-API-4), including the `public/lib` changes in section 3. `normalizeName` applies NFKC (section 3) so the imported `name_key`s match later submissions.
+**Status:** approved by the product owner on 2026-12-14 (decisions A–J in section 9, all as recommended). Built so far: the D1 bindings and the deploy job's migration step (section 5, D1 only), `GET /api/events` (P1-API-3), the year-file import `0002` (P1-API-2, section 6), and `POST /api/submissions` into D1 with the dual-write and its nightly issue retry (P1-API-4), including the `public/lib` changes in section 3. The moderation API (P1-API-6) is built too, with the operator steps in `docs/api/moderation-runbook.md`. Migration `0003` adds `public_summary` and `evidence_json` to `moderation_log`, so the log keeps the reject and unpublish summaries and the evidence each decision was based on. `normalizeName` applies NFKC (section 3) so the imported `name_key`s match later submissions.
 **Artifacts:** `migrations/0001_events.sql` and `docs/api/openapi.yaml`.
 **Inputs:** `docs/prd/decisions.md`, items D-3, D-4, D-5, D-7, D-8, and D-10.
 
@@ -117,7 +117,7 @@ Shared ticketing hosts (BikeReg, Eventbrite, RunSignup, and so on) only match un
 
 The local dev env gets a D1 binding used only with `--local` (`npx wrangler d1 migrations apply DB --local --env dev`).
 
-The first build PR adds only `d1_databases` and the migration step. The cron trigger arrives with P1-API-4, which needs it for the GitHub issue retry; P1-API-5 adds the R2 export and the idempotency prune to the same trigger. The R2 binding and `BOT_PUBLISH_ENABLED` var arrive with P1-API-5 and P1-API-6. The deploy job runs `npx wrangler d1 migrations apply DB --remote --env <env>` **before** `wrangler deploy --env <env>`. Migrations are additive and safe to apply ahead of the code.
+The first build PR adds only `d1_databases` and the migration step. The cron trigger arrives with P1-API-4, which needs it for the GitHub issue retry; P1-API-5 adds the R2 export and the idempotency prune to the same trigger. P1-API-6 adds the `BOT_PUBLISH_ENABLED` var (`"false"` in every env) and the Rate Limiting binding `MODERATION_RATE_LIMITER` (120 a minute, one namespace per env). The R2 binding arrives with P1-API-5. The deploy job runs `npx wrangler d1 migrations apply DB --remote --env <env>` **before** `wrangler deploy --env <env>`. Migrations are additive and safe to apply ahead of the code.
 
 **Token scopes.** Today's `CLOUDFLARE_API_TOKEN` deploys Workers and custom domains. For Phase 1, add:
 

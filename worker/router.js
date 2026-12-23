@@ -18,6 +18,7 @@ export const API_PREFIX = "/api/";
  * @param {{
  *   submissions: (request: Request, env: object) => Promise<Response>,
  *   events?: (request: Request, env: object) => Promise<Response>,
+ *   moderation?: (request: Request, env: object) => Promise<Response>,
  * }} handlers
  */
 export async function routeRequest(request, env, handlers) {
@@ -38,6 +39,10 @@ export async function routeRequest(request, env, handlers) {
 
   if (pathname === "/api/events" && handlers.events) {
     return handlers.events(request, env);
+  }
+
+  if (pathname.startsWith("/api/moderation/") && handlers.moderation) {
+    return handlers.moderation(request, env);
   }
 
   if (pathname.startsWith(API_PREFIX) || pathname === "/api") {

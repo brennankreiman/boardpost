@@ -5,7 +5,9 @@ info:
   description: |
     Phase 1 contract (P1-API-1), approved by the product owner on 2026-12-14 (decisions A–J).
     Built so far: `GET /api/events` (P1-API-3), the year-file import (P1-API-2), and
-    `POST /api/submissions` into D1 with the GitHub dual-write (P1-API-4). The rest is built in later Phase 1 PRs. The design
+    `POST /api/submissions` into D1 with the GitHub dual-write (P1-API-4), and the moderation
+    API (P1-API-6; operator steps in `docs/api/moderation-runbook.md`). The R2 export and the
+    idempotency prune (P1-API-5) are built in a later Phase 1 PR. The design
     notes, decisions, data migration, and task plan are in `docs/api/phase-1-contract.md`.
     The schema is `migrations/0001_events.sql`. The Phase 0 contract for the GitHub-issue-only
     submission endpoint is in git history.
@@ -30,7 +32,9 @@ tags:
     description: |
       Service API for the review bot (`MODERATION_TOKEN`) and the product owner
       (`MODERATION_ADMIN_TOKEN`, decisions A and B). Every call, including refused and
-      unauthenticated ones, is written to `moderation_log`.
+      unauthenticated ones, is written to `moderation_log` (unauthenticated calls with actor
+      `unauthenticated` and no body fields). A wrong method is 405 `method_not_allowed`; an
+      unknown `/api/moderation/*` path is 404 `not_found`. Responses are `Cache-Control: no-store`.
 
 paths:
   /api/events:
@@ -192,7 +196,9 @@ paths:
                   nextCursor:
                     type: [string, "null"]
                     description: "`null` on the last page."
-        "400": { $ref: "#/components/responses/Error" }
+        "400":
+          description: "`invalid_board`, `invalid_query` (flagged, editedSinceFlag, or limit), or `invalid_cursor`."
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "401": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/RateLimited" }
 
@@ -207,15 +213,22 @@ paths:
         - Exact-set rule (D-3 item 4): 422 unless `criteriaVersion` is in the registry, the set
           of `reasons[].code` equals that version's required set exactly, and every `result` is
           `pass`. Codes: `checks_empty`, `criteria_unknown`, `checks_missing`, `checks_duplicate`,
-          `checks_unknown_code`, `checks_failed`. The registry ships empty, so bot publish is
-          impossible until the product owner signs off on the criteria.
+          `checks_unknown_code`, `checks_failed`, checked in the order `checks_empty`,
+          `criteria_unknown`, `checks_duplicate`, `checks_unknown_code`, `checks_missing`,
+          `checks_failed` (`error.detail.codes` names the codes). The registry
+          (`worker/moderation/criteria-registry.json`, `{"<criteriaVersion>": ["AP-01", ...]}`)
+          ships empty, so bot publish is impossible until the product owner signs off on the criteria.
+        - The daily ceiling counts distinct events the bot published (200) since 00:00 UTC, so a
+          replay never counts twice. `Retry-After` is the seconds until the next UTC day.
 
         **Admin token** (`decision: approve`, decision A): the human publish path until
         the Phase 2 admin queue. The kill switch, ceiling, and exact-set rule do not apply.
 
-        Both re-run `submissionIssues` (422 `invalid_submission`) and `findDuplicates` against
-        other live rows (409 `duplicate`). The row stays pending. Sets `publishedBy` from the
-        token and `publishedAt`.
+        Both re-run `submissionIssues` (422 `invalid_submission`) and the exact duplicate rule
+        against other live rows, with keys recomputed by `public/lib/duplicates.js` (409
+        `duplicate`). The row stays pending. Sets `publishedBy` from the token and `publishedAt`.
+        Status changes do not bump `revision` or `updatedAt`. Every write is guarded on status and
+        revision, so a concurrent change answers 409 or 412 instead of being overwritten.
       security: [{ moderationToken: [] }, { adminToken: [] }]
       parameters:
         - $ref: "#/components/parameters/EventId"
@@ -404,7 +417,7 @@ components:
         Retry-After: { schema: { type: integer }, required: true }
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     MutationOk:
-      description: Applied (or replayed). Returns the row after the change.
+      description: Applied (or replayed). Returns the row after the change. A replay carries `Idempotent-Replayed: true` and the stored body unchanged.
       content:
         application/json:
           schema:
@@ -519,6 +532,7 @@ components:
             updatedAt: { type: string, format: date-time }
             publishedAt: { type: [string, "null"], format: date-time }
             publishedBy: { type: [string, "null"], example: "bot:boardpost-review" }
+            githubIssueNumber: { type: [integer, "null"], description: The dual-write review issue; null until it is created. }
             flag:
               type: [object, "null"]
               properties:

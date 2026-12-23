@@ -121,7 +121,7 @@ describe("POST /api/submissions into D1", { skip: !hasSqlite && "node:sqlite is 
     return { db, env: { ...baseEnv, DB: db, ...overrides } };
   };
 
-  it("stores a pending row, opens the Phase 0 issue, records its number, and returns only {ok: true}", async () => {
+  it("stores a pending row, opens the review issue, records its number, and returns only {ok: true}", async () => {
     const { db, env } = setup();
     const { githubFetch, issueCalls } = githubMock({ number: 77 });
     const response = await handleRequest(request({ ...submission, description: " Bring lights. " }), env, githubFetch);
@@ -150,7 +150,10 @@ describe("POST /api/submissions into D1", { skip: !hasSqlite && "node:sqlite is 
     assert.deepEqual(call.body.labels, ["submission"]);
     assert.equal(call.init.headers.get("Authorization"), "Bearer test-token");
     assert.ok(call.url.startsWith("https://api.github.com/repos/brennankreiman/boardpost/issues"));
-    assert.match(call.body.body, /^Submitted from the board for review\.\n\nAdd this object to `public\/data\/events\/2027\.json`\./);
+    assert.match(call.body.body, /^Submitted from the board for review\.\n\nThis event is stored as \*\*pending\*\* \(`evt-[0-9a-f]{8}`\)/);
+    assert.ok(call.body.body.includes(`POST /api/moderation/${row.id}/publish`), "points at the admin publish path");
+    assert.ok(call.body.body.includes("docs/api/moderation-runbook.md"));
+    assert.doesNotMatch(call.body.body, /Add this object to/);
     const record = JSON.parse(call.body.body.match(/```json\n([\s\S]*?)\n```/)[1]);
     assert.deepEqual(Object.keys(record), [
       "name", "eventDate", "registrationDeadline", "cost", "category", "location", "registrationUrl", "description", "id", "source",
@@ -379,6 +382,15 @@ describe("nightly GitHub issue retry", { skip: !hasSqlite && "node:sqlite is not
     assert.equal(numbers["evt-00000002"], 101);
     assert.equal(numbers["evt-00000003"], null);
     assert.equal(numbers["evt-00000004"], 5);
+  });
+
+  it("recomputes the near-match hint for the retried issue", async () => {
+    const { db, env } = setup();
+    pending(db, "evt-00000001", "2027-01-09T09:00:00.000Z", { name: "Cascade Gravel Grinder 2027" });
+    insertLive(db, { id: "evt-000000ff", name: "The Cascade Gravel-Grinder" });
+    const { githubFetch, issueCalls } = githubMock();
+    await retryGithubIssues(env, { githubFetch, now });
+    assert.match(issueCalls()[0].body.body, /Possible near duplicate \(a hint, not a block\): `evt-000000ff` \(published\)\.$/);
   });
 
   it("does not touch updated_at when recording the issue number", async () => {
