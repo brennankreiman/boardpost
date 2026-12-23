@@ -175,6 +175,7 @@ export async function retryGithubIssues(env, { githubFetch = fetch, now = new Da
     .bind(cutoff, limit)
     .all();
 
+  const lookupCache = {};
   for (const row of rows) {
     result.attempted += 1;
     const record = issueRecord({
@@ -189,7 +190,7 @@ export async function retryGithubIssues(env, { githubFetch = fetch, now = new Da
       description: row.description ?? undefined,
       moreInfoUrl: row.more_info_url ?? undefined,
     });
-    if (await openIssueFor(env, record, await nearMatchesFor(env, row), githubFetch, { reuseExisting: true })) {
+    if (await openIssueFor(env, record, await nearMatchesFor(env, row), githubFetch, { reuseExisting: true, lookupCache })) {
       result.created += 1;
     } else {
       result.failed += 1;
@@ -230,7 +231,7 @@ async function nearMatchesFor(env, row) {
  * With `reuseExisting` (the nightly retry), it first looks for an issue already opened for this
  * row (one whose number was never recorded) and records that one instead of opening a second.
  */
-async function openIssueFor(env, record, near, githubFetch, { reuseExisting = false } = {}) {
+async function openIssueFor(env, record, near, githubFetch, { reuseExisting = false, lookupCache } = {}) {
   if (!githubConfigured(env)) {
     console.log(JSON.stringify({ message: "github issue skipped: not configured", id: record.id }));
     return false;
@@ -239,7 +240,7 @@ async function openIssueFor(env, record, near, githubFetch, { reuseExisting = fa
   let issue = null;
   if (reuseExisting) {
     try {
-      const number = await findExistingIssue(env, record.id, githubFetch);
+      const number = await findExistingIssue(env, record.id, githubFetch, lookupCache);
       if (number != null) issue = { number, reused: true };
     } catch (err) {
       // Without the lookup a new issue could be a duplicate, so this row waits for the next run.
@@ -274,19 +275,38 @@ export function issueMarker(id) {
 }
 
 /**
- * The number of an open or closed issue already opened for `id`, or null. Matches the marker, or
- * the JSON `"id"` line for issues opened before the marker existed. Throws when the search fails.
- * Retried rows are at least RETRY_MIN_AGE_MS old, which gives GitHub's search index time to catch up.
+ * The number of an open or closed issue already opened for `id` by this Worker's own GitHub
+ * user, or null. The repo is public, so anyone could write the marker into an issue: the search
+ * is limited to `author:@me` and each hit's `user.login` is checked against the token's login.
+ * A hit matches on the marker, or the JSON `"id"` line for issues opened before the marker
+ * existed. Throws when GitHub cannot answer. Retried rows are at least RETRY_MIN_AGE_MS old,
+ * which gives GitHub's search index time to catch up. (`label:submission` is not used: an issue
+ * falls back to no label when the label is refused.)
  */
-async function findExistingIssue(env, id, githubFetch) {
-  const query = `repo:${repoPath(env)} is:issue in:body "${id}"`;
+async function findExistingIssue(env, id, githubFetch, cache = {}) {
+  const query = `repo:${repoPath(env)} is:issue author:@me in:body "${id}"`;
   const response = await github(env, githubFetch, `/search/issues?q=${encodeURIComponent(query)}&per_page=20`);
   if (!response.ok) throw new Error(`search ${response.status}`);
   const { items = [] } = await response.json();
   const marker = issueMarker(id);
   const jsonId = `"id": "${id}"`;
-  const match = items.find((item) => !item.pull_request && typeof item.body === "string" && (item.body.includes(marker) || item.body.includes(jsonId)));
+  const candidates = items.filter(
+    (item) => !item.pull_request && typeof item.body === "string" && (item.body.includes(marker) || item.body.includes(jsonId))
+  );
+  if (!candidates.length) return null;
+  // Only now is the token's login needed (one /user call per run).
+  cache.login ??= await tokenLogin(env, githubFetch);
+  const match = candidates.find((item) => item.user?.login === cache.login);
   return match ? match.number : null;
+}
+
+/** The login of the GitHub user behind GITHUB_TOKEN. */
+async function tokenLogin(env, githubFetch) {
+  const response = await github(env, githubFetch, "/user");
+  if (!response.ok) throw new Error(`user ${response.status}`);
+  const { login } = await response.json();
+  if (typeof login !== "string" || !login) throw new Error("user has no login");
+  return login;
 }
 
 /** GitHub is used only when the token and the repo are all set. Staging leaves the repo empty. */

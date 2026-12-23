@@ -30,11 +30,15 @@ function request(body, { method = "POST", origin = "http://localhost:3000", raw 
   });
 }
 
-function githubMock({ issueStatus = 201, number = 42, failLabeledWith, searchItems = [], searchStatus = 200 } = {}) {
+function githubMock({ issueStatus = 201, number = 42, failLabeledWith, searchItems = [], searchStatus = 200, login = "boardpost-bot", userStatus = 200 } = {}) {
   const calls = [];
   let next = number;
   const githubFetch = async (url, init = {}) => {
     calls.push({ url, init, body: init.body ? JSON.parse(init.body) : null });
+    if (url === "https://api.github.com/user") {
+      if (userStatus !== 200) return new Response("no", { status: userStatus });
+      return Response.json({ login });
+    }
     if (url.startsWith("https://api.github.com/search/issues?")) {
       if (searchStatus !== 200) return new Response("search down", { status: searchStatus });
       return Response.json({ total_count: searchItems.length, items: searchItems });
@@ -405,9 +409,9 @@ describe("nightly GitHub issue retry", { skip: !hasSqlite && "node:sqlite is not
     const { githubFetch, calls, issueCalls } = githubMock({
       number: 500,
       searchItems: [
-        { number: 11, body: "Some other issue mentioning evt-00000001 in passing." },
-        { number: 12, body: "...\n\n<!-- boardpost-event-id: evt-00000001 -->" },
-        { number: 13, pull_request: {}, body: "<!-- boardpost-event-id: evt-00000002 -->" },
+        { number: 11, user: { login: "boardpost-bot" }, body: "Some other issue mentioning evt-00000001 in passing." },
+        { number: 12, user: { login: "boardpost-bot" }, body: "...\n\n<!-- boardpost-event-id: evt-00000001 -->" },
+        { number: 13, user: { login: "boardpost-bot" }, pull_request: {}, body: "<!-- boardpost-event-id: evt-00000002 -->" },
       ],
     });
     assert.deepEqual(await retryGithubIssues(env, { githubFetch, now }), { attempted: 2, created: 2, failed: 0 });
@@ -415,15 +419,42 @@ describe("nightly GitHub issue retry", { skip: !hasSqlite && "node:sqlite is not
     assert.deepEqual(numbers.map((r) => r.n), [12, 500], "row 1 reuses #12; a PR never counts, so row 2 gets a new issue");
     assert.equal(issueCalls().length, 1);
     const search = calls.find((call) => call.url.includes("/search/issues"));
-    assert.match(decodeURIComponent(search.url), /repo:brennankreiman\/boardpost is:issue in:body "evt-00000001"/);
+    assert.match(decodeURIComponent(search.url), /repo:brennankreiman\/boardpost is:issue author:@me in:body "evt-00000001"/);
+    assert.equal(calls.filter((call) => call.url === "https://api.github.com/user").length, 1, "the login is read once per run");
 
     // Issues opened before the marker existed carry the id in the JSON block.
     const legacy = setup();
     pending(legacy.db, "evt-00000003", "2027-01-09T09:00:00.000Z");
-    const old = githubMock({ searchItems: [{ number: 7, body: '```json\n{\n  "id": "evt-00000003"\n}\n```' }] });
+    const old = githubMock({ searchItems: [{ number: 7, user: { login: "boardpost-bot" }, body: '```json\n{\n  "id": "evt-00000003"\n}\n```' }] });
     await retryGithubIssues(legacy.env, { githubFetch: old.githubFetch, now });
     assert.equal(old.issueCalls().length, 0);
     assert.equal(legacy.db.sqlite.prepare("SELECT github_issue_number AS n FROM events").get().n, 7);
+  });
+
+  it("ignores a matching issue opened by anyone but the token's user (the repo is public)", async () => {
+    const { db, env } = setup();
+    pending(db, "evt-00000001", "2027-01-09T09:00:00.000Z");
+    const { githubFetch, issueCalls } = githubMock({
+      number: 600,
+      searchItems: [
+        { number: 66, user: { login: "someone-else" }, body: "<!-- boardpost-event-id: evt-00000001 -->" },
+        { number: 67, body: '"id": "evt-00000001"' },
+      ],
+    });
+    assert.deepEqual(await retryGithubIssues(env, { githubFetch, now }), { attempted: 1, created: 1, failed: 0 });
+    assert.equal(issueCalls().length, 1, "a new issue, not someone else's");
+    assert.equal(db.sqlite.prepare("SELECT github_issue_number AS n FROM events").get().n, 600);
+  });
+
+  it("if the token's login cannot be read, a candidate is not trusted and nothing is opened", async () => {
+    const { db, env } = setup();
+    pending(db, "evt-00000001", "2027-01-09T09:00:00.000Z");
+    const { githubFetch, issueCalls } = githubMock({
+      userStatus: 401,
+      searchItems: [{ number: 66, user: { login: "boardpost-bot" }, body: "<!-- boardpost-event-id: evt-00000001 -->" }],
+    });
+    assert.deepEqual(await retryGithubIssues(env, { githubFetch, now }), { attempted: 1, created: 0, failed: 1 });
+    assert.equal(issueCalls().length, 0);
   });
 
   it("a failed issue search opens nothing and stops the run, so no duplicate can be created", async () => {

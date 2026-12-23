@@ -130,7 +130,9 @@ paths:
            Each issue body ends with a hidden marker `<!-- boardpost-event-id: <id> -->`. Before
            opening an issue, the retry searches the repo for one already carrying the row's id (the
            marker, or the JSON `"id"` of older issues) and records that issue instead, so a lost
-           issue-number write never produces a second issue. A failed search skips the row.
+           issue-number write never produces a second issue. Only issues opened by the token's own
+           GitHub user count (`author:@me`, and `user.login` checked against `GET /user`), since
+           the repo is public. A failed search or login lookup skips the row.
         5. Returns 201 `{ ok: true }`, plus `nearMatch: true` when a near match exists. The
            response carries no issue URL or id and never names another event.
 
