@@ -124,7 +124,8 @@ describe("round trip: form → POST /api/submissions → D1 → issue and GET /a
   async function submitAndPublish() {
     const DB = createD1({ through: "0001" });
     const issues = [];
-    const githubFetch = async (url, init) => {
+    const githubFetch = async (url, init = {}) => {
+      if (url.includes("/search/issues")) return Response.json({ items: [] });
       issues.push(JSON.parse(init.body));
       return Response.json({ number: 500 + issues.length }, { status: 201 });
     };
@@ -166,7 +167,9 @@ describe("round trip: form → POST /api/submissions → D1 → issue and GET /a
   it("the nightly retry opens an issue with the same JSON as the submit-time issue", async () => {
     const DB = createD1({ through: "0001" });
     const issues = [];
-    const ok = async (url, init) => {
+    const ok = async (url, init = {}) => {
+      // The retry may first search for an issue already opened for the row: none here.
+      if (url.includes("/search/issues")) return Response.json({ items: [] });
       issues.push(JSON.parse(init.body));
       return Response.json({ number: 900 + issues.length }, { status: 201 });
     };

@@ -20,6 +20,7 @@ function envFor(DB) {
 function githubMock() {
   const issues = [];
   const githubFetch = async (url, init = {}) => {
+    if (url.includes("/search/issues")) return Response.json({ items: [] });
     issues.push(JSON.parse(init.body));
     return Response.json({ number: 1000 + issues.length }, { status: 201 });
   };
