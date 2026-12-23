@@ -13,7 +13,7 @@ boardpost is moving to a Cloudflare Worker + D1 platform under the boardpost Pla
 - Stripe Connect Standard accounts with direct charges, so the organizer is merchant of record. Stripe Sandboxes only, never test mode. Every Stripe question goes to the product owner first.
 - No bundler. Relative asset URLs. Shared validation in `public/lib`.
 
-**Phase 0 is done** (Worker hosting, custom domain, CI deploys; GitHub Pages retired). **Phase 1 is in progress:** D1 schema, the year-file import, `GET /api/events`, the board reading it, and `POST /api/submissions` into D1 with the GitHub dual-write are merged; the moderation API (P1-API-6) and the nightly R2 export (P1-API-5) are not yet. Production runs whatever commit was last promoted, so it can lag the default branch. The migration happens phase by phase. Each phase's PR reverses only the decisions it changes and updates this file and `boardpost-flow.mdc` in the same PR. Until then, follow the decisions below as written.
+**Phase 0 is done** (Worker hosting, custom domain, CI deploys; GitHub Pages retired). **Phase 1 is in progress:** D1 schema, the year-file import, `GET /api/events`, the board reading it, and `POST /api/submissions` into D1 with the GitHub dual-write are merged; so are the moderation API (P1-API-6) and the nightly R2 export (P1-API-5). Production runs whatever commit was last promoted, so it can lag the default branch. The migration happens phase by phase. Each phase's PR reverses only the decisions it changes and updates this file and `boardpost-flow.mdc` in the same PR. Until then, follow the decisions below as written.
 
 ## Decisions already made
 
@@ -21,7 +21,7 @@ Do not reintroduce or reverse these unless the task says to. Each one marked *Pl
 
 - No local passwords, sessions, Google/GitHub/Apple/Strava login, roles, or per-user submission quotas.
   *Planned reversal: Phase 2 (P2-API-1 to P2-API-3) adds magic-link login, D1 sessions, and roles. Passwords and OAuth stay out of v1, and the plan adds no per-user quotas.*
-- ~~No database; the event store is JSON in git.~~ *Reversed in Phase 1:* D1 is the event store. The year files were imported by migration `0002` and are frozen (`test/import-year-files.test.js`). The nightly export to R2 (P1-API-5) is still to come.
+- ~~No database; the event store is JSON in git.~~ *Reversed in Phase 1:* D1 is the event store. The year files were imported by migration `0002` and are frozen (`test/import-year-files.test.js`). The published events are exported to R2 nightly (P1-API-5).
 - The review queue is GitHub issues labeled `submission`, not an in-app admin screen.
   *Planned reversal: Phase 1 (P1-API-6, P1-ORC-1) ends the issue queue, and bots moderate through the service-token moderation API. Phase 2 (P2-API-3, P2-FE-2) adds the in-app admin queue.*
 - ~~An event is public only after its object is merged into a year file.~~ *Reversed in Phase 1:* an event is public when its D1 row is `published`.
@@ -41,7 +41,7 @@ Do not reintroduce or reverse these unless the task says to. Each one marked *Pl
 5. Loading, empty, error, and refresh states follow `docs/design/phase-1/board-states.md`. There is no fallback to the year files.
 6. A Register link renders only when `registrationUrl` is set.
 
-For local development, run `npx wrangler d1 migrations apply DB --local --env dev`, then `npm run worker:dev -- --env dev` (site and `/api` on one origin, port 8787). `npm start` (`server.js`) is static only: it has no `/api`, so the board shows its error state and the form fails there.
+For local development, run `npx wrangler d1 migrations apply DB --local`, then `npm run worker:dev` (site and `/api` on one origin, port 8787). The top level of `wrangler.jsonc` is that local config; it is never deployed. `npm start` (`server.js`) is static only: it has no `/api`, so the board shows its error state and the form fails there.
 
 ## Submit flow
 
@@ -131,8 +131,8 @@ Current list: Alleycat, Charity, Cycle Messenger, Cyclocross, Gravel, MTB, Other
 
 ```bash
 npm install
-npx wrangler d1 migrations apply DB --local --env dev
-npm run worker:dev -- --env dev   # http://localhost:8787, site and /api
+npx wrangler d1 migrations apply DB --local
+npm run worker:dev                # http://localhost:8787, site and /api
 npm test
 npm start                         # http://localhost:3000, static only (no /api)
 ```
@@ -146,7 +146,8 @@ Node 22.12 or later. Wrangler 4. The Worker uses `nodejs_compat` because it impo
 - Staging: `https://staging.boardpost.app`, Worker `boardpost-staging` (`env.staging`), deployed on every push to the default branch. It has no `GITHUB_TOKEN` and empty `GITHUB_OWNER`/`GITHUB_REPO`, so submissions land in staging D1 only and never open issues.
 - Each env has its own D1 database. CI applies `migrations/` before each deploy.
 - Each env allows only its own origin. Neither has a `workers.dev` URL.
-- GitHub Pages is retired. The legacy top-level `boardpost-submissions` Worker config stays in `wrangler.jsonc` and never gets a `boardpost.app` origin; `test/worker-config.test.js` guards this.
+- GitHub Pages and the legacy `boardpost-submissions` Worker are retired.
+- The top level of `wrangler.jsonc` is the local dev config (`boardpost-dev`, local D1, localhost origins). CI deploys only `--env staging` and `--env production`; `test/worker-config.test.js` pins what each of them deploys, and `test/deploy-config.test.js` checks the workflow never deploys the top level.
 
 ## When changing this
 

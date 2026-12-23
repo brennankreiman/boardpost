@@ -15,7 +15,7 @@ describe("wrangler.jsonc environments", () => {
     it(`${name} repeats every non-inherited setting it needs`, () => {
       const env = config.env?.[name];
       assert.ok(env, `env.${name} exists`);
-      assert.ok(env.name && env.name !== config.name, "never deploys over the legacy Worker name");
+      assert.ok(env.name && env.name !== config.name, "never deploys under the local dev Worker name");
       assert.ok(String(env.vars?.ALLOWED_ORIGINS ?? "").trim(), `${name}.vars.ALLOWED_ORIGINS`);
       assert.equal(env.assets?.directory, "./public", "serves the site");
       for (const origin of env.vars.ALLOWED_ORIGINS.split(",")) {
@@ -55,15 +55,11 @@ describe("wrangler.jsonc D1 bindings (Phase 1)", () => {
     });
   }
 
-  it("dev binds a local-only DB that is neither deployed database", () => {
-    const [db] = config.env.dev.d1_databases;
+  it("the top level (local dev) binds a local-only DB that is neither deployed database", () => {
+    const [db] = config.d1_databases;
     assert.equal(db.binding, "DB");
     assert.equal(db.migrations_dir, "migrations");
     for (const { id } of Object.values(expected)) assert.notEqual(db.database_id, id);
-  });
-
-  it("the legacy top level gains no D1 binding", () => {
-    assert.equal(config.d1_databases, undefined);
   });
 });
 
@@ -79,7 +75,7 @@ describe("deploy workflow", () => {
     });
   }
 
-  it("only deploys named envs, never the top-level legacy Worker", () => {
+  it("only deploys named envs, never the top-level local dev config", () => {
     const deploys = workflow.split("\n").filter((line) => /wrangler deploy/.test(line) && !/^\s*#/.test(line));
     assert.ok(deploys.length >= 2);
     for (const line of deploys) {

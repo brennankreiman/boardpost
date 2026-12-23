@@ -115,7 +115,7 @@ Shared ticketing hosts (BikeReg, Eventbrite, RunSignup, and so on) only match un
 "vars": { "BOT_PUBLISH_ENABLED": "false", ... }
 ```
 
-The local dev env gets a D1 binding used only with `--local` (`npx wrangler d1 migrations apply DB --local --env dev`).
+The local dev config (the top level of `wrangler.jsonc` since C1) gets a D1 binding used only with `--local` (`npx wrangler d1 migrations apply DB --local`).
 
 The first build PR adds only `d1_databases` and the migration step. The cron trigger arrives with P1-API-4, which needs it for the GitHub issue retry; P1-API-5 adds the R2 export and the idempotency prune to the same trigger. P1-API-6 adds the `BOT_PUBLISH_ENABLED` var (`"false"` in every env) and the Rate Limiting binding `MODERATION_RATE_LIMITER` (120 a minute, one namespace per env). The R2 binding arrives with P1-API-5. The deploy job runs `npx wrangler d1 migrations apply DB --remote --env <env>` **before** `wrangler deploy --env <env>`. Migrations are additive and safe to apply ahead of the code.
 
@@ -152,7 +152,7 @@ Cron Triggers and the Rate Limiting binding are covered by the existing Workers 
 
 ## 7. Phase 1 cleanup tasks (plan only, not in this PR)
 
-- **C1, retire the legacy top-level config.** The legacy `boardpost-submissions` Worker and GitHub Pages are retired.
+- **C1, retire the legacy top-level config.** *Done.* The legacy `boardpost-submissions` Worker and GitHub Pages are retired.
   - Make the top level of `wrangler.jsonc` the local dev config: name `boardpost-dev`, assets, and a local D1. Drop `env.dev`.
   - Remove the `worker:deploy` npm script.
   - Replace the "legacy top level" guard tests in `test/worker-config.test.js` with: CI deploys only `--env staging|production`, and the top level is never deployed.

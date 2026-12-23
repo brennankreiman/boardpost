@@ -683,9 +683,10 @@ describe("moderation: reject, flag, unpublish", { skip: !hasSqlite && "node:sqli
 
 describe("moderation: deploy config", () => {
   const config = parseJsonc(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
-  for (const name of ["dev", "staging", "production"]) {
+  // The top level is the local dev config (never deployed); staging and production are envs.
+  const envs = { dev: config, staging: config.env.staging, production: config.env.production };
+  for (const [name, env] of Object.entries(envs)) {
     it(`${name}: BOT_PUBLISH_ENABLED is "false" and the moderation rate limiter is 120 a minute`, () => {
-      const env = config.env[name];
       assert.equal(env.vars.BOT_PUBLISH_ENABLED, "false");
       const [limiter] = env.ratelimits;
       assert.equal(limiter.name, "MODERATION_RATE_LIMITER");
@@ -694,12 +695,7 @@ describe("moderation: deploy config", () => {
   }
 
   it("each env has its own rate-limit namespace", () => {
-    const ids = ["dev", "staging", "production"].map((name) => config.env[name].ratelimits[0].namespace_id);
+    const ids = Object.values(envs).map((env) => env.ratelimits[0].namespace_id);
     assert.equal(new Set(ids).size, 3);
-  });
-
-  it("the legacy top level gets no moderation config", () => {
-    assert.equal(config.vars.BOT_PUBLISH_ENABLED, undefined);
-    assert.equal(config.ratelimits, undefined);
   });
 });

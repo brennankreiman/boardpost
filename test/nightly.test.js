@@ -162,12 +162,16 @@ describe("nightly deploy config", async () => {
   const { readFileSync } = await import("node:fs");
   const { parseJsonc } = await import("./helpers/jsonc.js");
   const config = parseJsonc(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
-  const expected = { dev: "boardpost-backups-dev", staging: "boardpost-backups-staging", production: "boardpost-backups-production" };
-  for (const [name, bucket] of Object.entries(expected)) {
+  // The top level is the local dev config (never deployed); staging and production are envs.
+  const expected = [
+    ["dev", config, "boardpost-backups-dev"],
+    ["staging", config.env.staging, "boardpost-backups-staging"],
+    ["production", config.env.production, "boardpost-backups-production"],
+  ];
+  for (const [name, env, bucket] of expected) {
     it(`${name}: BACKUPS is ${bucket}, on the nightly cron`, () => {
-      assert.deepEqual(config.env[name].r2_buckets, [{ binding: "BACKUPS", bucket_name: bucket }]);
-      assert.deepEqual(config.env[name].triggers, { crons: ["17 3 * * *"] });
+      assert.deepEqual(env.r2_buckets, [{ binding: "BACKUPS", bucket_name: bucket }]);
+      assert.deepEqual(env.triggers, { crons: ["17 3 * * *"] });
     });
   }
-  it("the legacy top level gets no bucket", () => assert.equal(config.r2_buckets, undefined));
 });

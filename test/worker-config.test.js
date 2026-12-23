@@ -3,6 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync, readdirSync, statSync, existsSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { isDeepStrictEqual } from "node:util";
+import { unstable_readConfig, unstable_defaultWranglerConfig } from "wrangler";
 import { parseJsonc } from "./helpers/jsonc.js";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -16,27 +18,115 @@ function listFiles(dir) {
 
 const config = parseJsonc(readFileSync(path.join(root, "wrangler.jsonc"), "utf8"));
 
-const assetEnvs = Object.entries(config.env ?? {}).filter(([, env]) => env.assets);
+// The top level is the local dev config; the named envs are what CI deploys.
+const assetEnvs = [["top level (dev)", config], ...Object.entries(config.env ?? {})].filter(([, env]) => env.assets);
 
-describe("wrangler.jsonc legacy top level", () => {
-  it("stays the live boardpost-submissions Worker", () => {
-    assert.equal(config.name, "boardpost-submissions");
+describe("wrangler.jsonc top level (local dev, never deployed)", () => {
+  it("is the boardpost-dev Worker with no named dev env", () => {
+    assert.equal(config.name, "boardpost-dev");
     assert.equal(config.main, "worker/index.js");
+    assert.deepEqual(Object.keys(config.env).sort(), ["production", "staging"]);
   });
 
-  it("has no assets binding, which would 405 today's POST / form URL before the Worker runs", () => {
-    assert.equal(config.assets, undefined);
-  });
-
-  it("keeps exactly today's allowed origins and never gains a boardpost.app origin or route", () => {
-    assert.equal(
-      config.vars.ALLOWED_ORIGINS,
-      "http://localhost:3000,http://127.0.0.1:3000,https://brennankreiman.github.io"
-    );
-    assert.doesNotMatch(config.vars.ALLOWED_ORIGINS, /boardpost\.app/);
+  it("has no public host: no routes, no workers.dev, no preview URLs", () => {
     assert.equal(config.routes, undefined);
     assert.equal(config.route, undefined);
+    assert.equal(config.workers_dev, false);
+    assert.equal(config.preview_urls, false);
   });
+
+  it("allows only the local wrangler dev origins", () => {
+    assert.equal(config.vars.ALLOWED_ORIGINS, "http://localhost:8787,http://127.0.0.1:8787");
+  });
+});
+
+// What CI deploys, as wrangler itself resolves it (top-level inheritance included). C1 moved the
+// local dev config to the top level; this pins that staging and production did not change. Any
+// intended change to a deployed env updates the pin here in the same PR.
+describe("wrangler.jsonc deployed envs (resolved by wrangler)", () => {
+  const shared = {
+    main: "worker/index.js",
+    compatibility_date: "2026-11-23",
+    compatibility_flags: ["nodejs_compat"],
+    workers_dev: false,
+    preview_urls: false,
+    observability: {
+      enabled: true,
+      logs: { enabled: true, head_sampling_rate: 1 },
+      traces: { enabled: true, head_sampling_rate: 0.01 },
+    },
+    triggers: { crons: ["17 3 * * *"] },
+    assets: {
+      directory: "./public",
+      binding: "ASSETS",
+      run_worker_first: ["/api", "/api/*"],
+      html_handling: "auto-trailing-slash",
+      not_found_handling: "404-page",
+    },
+  };
+  const limiter = (namespace_id) => [
+    { name: "MODERATION_RATE_LIMITER", namespace_id, simple: { limit: 120, period: 60 } },
+  ];
+  const expected = {
+    staging: {
+      ...shared,
+      name: "boardpost-staging",
+      routes: [{ pattern: "staging.boardpost.app", custom_domain: true }],
+      vars: {
+        GITHUB_OWNER: "",
+        GITHUB_REPO: "",
+        ALLOWED_ORIGINS: "https://staging.boardpost.app",
+        BOT_PUBLISH_ENABLED: "false",
+      },
+      secrets: { required: [] },
+      d1_databases: [
+        {
+          binding: "DB",
+          database_name: "boardpost-staging",
+          database_id: "24ea8dca-fae4-475b-8bd7-34ce7d8b3b80",
+          migrations_dir: "migrations",
+        },
+      ],
+      ratelimits: limiter("1002"),
+      r2_buckets: [{ binding: "BACKUPS", bucket_name: "boardpost-backups-staging" }],
+    },
+    production: {
+      ...shared,
+      name: "boardpost-production",
+      routes: [{ pattern: "boardpost.app", custom_domain: true }],
+      vars: {
+        GITHUB_OWNER: "brennankreiman",
+        GITHUB_REPO: "boardpost",
+        ALLOWED_ORIGINS: "https://boardpost.app",
+        BOT_PUBLISH_ENABLED: "false",
+      },
+      secrets: { required: ["GITHUB_TOKEN"] },
+      d1_databases: [
+        {
+          binding: "DB",
+          database_name: "boardpost-production",
+          database_id: "cd50a7da-1619-43eb-9847-6233bf471f85",
+          migrations_dir: "migrations",
+        },
+      ],
+      ratelimits: limiter("1003"),
+      r2_buckets: [{ binding: "BACKUPS", bucket_name: "boardpost-backups-production" }],
+    },
+  };
+  // Bookkeeping fields that describe the file, not the deployed Worker.
+  const meta = new Set(["configPath", "userConfigPath", "topLevelName", "definedEnvironments", "targetEnvironment"]);
+
+  for (const [name, want] of Object.entries(expected)) {
+    it(`${name}: deploys exactly the pinned settings and nothing else`, () => {
+      const resolved = unstable_readConfig({ config: path.join(root, "wrangler.jsonc"), env: name }, { hideWarnings: true });
+      const got = {};
+      for (const [key, value] of Object.entries(resolved)) {
+        if (meta.has(key) || isDeepStrictEqual(value, unstable_defaultWranglerConfig[key])) continue;
+        got[key] = key === "main" ? path.relative(root, value) : value;
+      }
+      assert.deepEqual(got, want);
+    });
+  }
 });
 
 describe("wrangler.jsonc static assets", () => {
@@ -63,7 +153,10 @@ describe("wrangler.jsonc static assets", () => {
       assert.ok(env.assets.run_worker_first.includes("/api"));
     });
 
-    it(`${name}: never reuses the legacy Worker name`, () => {
+  }
+
+  for (const [name, env] of Object.entries(config.env)) {
+    it(`${name}: never reuses the local dev Worker name`, () => {
       assert.ok(env.name && env.name !== config.name);
     });
   }
