@@ -515,6 +515,6 @@ describe("nightly GitHub issue retry", { skip: !hasSqlite && "node:sqlite is not
     const waited = [];
     await worker.scheduled({ cron: "17 3 * * *" }, { GITHUB_TOKEN: "" }, { waitUntil: (p) => waited.push(p) });
     assert.equal(waited.length, 1);
-    assert.equal((await waited[0]).skipped, "github_not_configured");
+    assert.equal((await waited[0]).githubIssueRetry.skipped, "github_not_configured");
   });
 });

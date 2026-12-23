@@ -1,6 +1,7 @@
 import { handleEvents } from "./events.js";
 import { handleModeration } from "./moderation/index.js";
 import { routeRequest } from "./router.js";
+import { exportToR2, pruneIdempotencyKeys } from "./nightly.js";
 import { handleSubmission, retryGithubIssues } from "./submissions.js";
 
 export default {
@@ -14,14 +15,41 @@ export default {
     });
   },
 
-  // Nightly cron (wrangler.jsonc triggers): reopen review issues that GitHub refused at submit
-  // time. P1-API-5 adds the R2 export and the idempotency prune to this same trigger.
+  // Nightly cron (wrangler.jsonc triggers): reopen review issues GitHub refused at submit time,
+  // back the published events up to R2, and prune old idempotency records.
   async scheduled(controller, env, ctx) {
-    ctx.waitUntil(retryGithubIssues(env));
+    ctx.waitUntil(runNightly(env));
   },
 };
 
 /** POST /api/submissions. `githubFetch` is injectable for tests. */
 export async function handleRequest(request, env, githubFetch = fetch) {
   return handleSubmission(request, env, { githubFetch });
+}
+
+/**
+ * The nightly jobs. Each runs on its own, so one failing never stops the others; a failure is
+ * logged, and the run rejects at the end so the cron invocation shows as failed.
+ */
+export async function runNightly(env, { now = new Date(), githubFetch = fetch } = {}) {
+  const jobs = {
+    githubIssueRetry: () => retryGithubIssues(env, { now, githubFetch }),
+    r2Export: () => exportToR2(env, { now }),
+    idempotencyPrune: () => pruneIdempotencyKeys(env, { now }),
+  };
+  const names = Object.keys(jobs);
+  const settled = await Promise.allSettled(names.map((name) => jobs[name]()));
+  const report = {};
+  const failed = [];
+  settled.forEach((outcome, i) => {
+    if (outcome.status === "fulfilled") {
+      report[names[i]] = outcome.value;
+    } else {
+      failed.push(names[i]);
+      report[names[i]] = { error: outcome.reason instanceof Error ? outcome.reason.message : String(outcome.reason) };
+    }
+  });
+  console.log(JSON.stringify({ message: "nightly jobs", ...report }));
+  if (failed.length) throw new Error(`nightly jobs failed: ${failed.join(", ")}`);
+  return report;
 }

@@ -1,6 +1,6 @@
 # Phase 1 contract: D1 event store, public API, moderation API
 
-**Status:** approved by the product owner on 2026-12-14 (decisions A–J in section 9, all as recommended). Built so far: the D1 bindings and the deploy job's migration step (section 5, D1 only), `GET /api/events` (P1-API-3), the year-file import `0002` (P1-API-2, section 6), and `POST /api/submissions` into D1 with the dual-write and its nightly issue retry (P1-API-4), including the `public/lib` changes in section 3. The moderation API (P1-API-6) is built too, with the operator steps in `docs/api/moderation-runbook.md`. Migration `0003` adds `public_summary` and `evidence_json` to `moderation_log`, so the log keeps the reject and unpublish summaries and the evidence each decision was based on. `normalizeName` applies NFKC (section 3) so the imported `name_key`s match later submissions.
+**Status:** approved by the product owner on 2026-12-14 (decisions A–J in section 9, all as recommended). Built so far: the D1 bindings and the deploy job's migration step (section 5, D1 only), `GET /api/events` (P1-API-3), the year-file import `0002` (P1-API-2, section 6), and `POST /api/submissions` into D1 with the dual-write and its nightly issue retry (P1-API-4), including the `public/lib` changes in section 3. The moderation API (P1-API-6) is built too, with the operator steps in `docs/api/moderation-runbook.md`. Migration `0003` adds `public_summary` and `evidence_json` to `moderation_log`, so the log keeps the reject and unpublish summaries and the evidence each decision was based on. `normalizeName` applies NFKC (section 3) so the imported `name_key`s match later submissions. The nightly R2 export and the idempotency prune (P1-API-5) are built too: each run writes `snapshots/<UTC date>/events/{index,<year>}.json` and `latest/events/...` to `BACKUPS`, byte for byte in the frozen year-file format (`test/qa-round-trip.test.js` checks this against `public/data/events`).
 **Artifacts:** `migrations/0001_events.sql` and `docs/api/openapi.yaml`.
 **Inputs:** `docs/prd/decisions.md`, items D-3, D-4, D-5, D-7, D-8, and D-10.
 
@@ -124,7 +124,7 @@ The first build PR adds only `d1_databases` and the migration step. The cron tri
 | Scope | Why | Confidence |
 | --- | --- | --- |
 | Account → **D1 → Edit** | `wrangler d1 migrations apply --remote` reads and writes the database. Deploying a Worker with a D1 binding also resolves the database. | Required |
-| Account → **Workers R2 Storage → Edit** (or Read) | Deploying with an R2 binding may need to resolve the bucket. | Check on the first staging deploy. Add it if the deploy fails with an R2 permission error. |
+| Account → **Workers R2 Storage → Edit** (or Read) | Probably **not** needed. Cloudflare's Workers authorization docs say that deploying a Worker with a binding to an existing R2 bucket needs only Editor access to the Worker, with no permission on the bucket. R2 permissions are needed only to access the bucket directly, such as listing objects or using `wrangler r2` against it. | Not required per the docs (P1-API-5). Confirm on the first staging deploy, and add Edit only if that deploy fails with an R2 authorization error. |
 
 Cron Triggers and the Rate Limiting binding are covered by the existing Workers Scripts permission. Add the D1 scope **before** the first Phase 1 merge, because staging deploys on merge.
 
