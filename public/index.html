@@ -4,12 +4,9 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>boardpost — events board</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com" />
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-    <link
-      href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400;0,9..40,500;0,9..40,600;0,9..40,700;1,9..40,400&family=Syne:wght@600;700;800&display=swap"
-      rel="stylesheet"
-    />
+    <link rel="preload" href="/fonts/dm-sans-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="preload" href="/fonts/syne-latin.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/fonts/fonts.css" />
     <link rel="icon" href="favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="styles.css" />
     <link rel="stylesheet" href="detail.css" />
@@ -43,21 +40,26 @@
           <div class="date-range">
             <label class="field">
               <span>From</span>
-              <input type="date" id="filter-from" />
+              <input type="date" id="filter-from" aria-describedby="filter-range-error" />
             </label>
             <label class="field">
               <span>To</span>
-              <input type="date" id="filter-to" />
+              <input type="date" id="filter-to" aria-describedby="filter-range-error" />
             </label>
           </div>
           <div class="clear-slot">
             <button type="button" class="btn btn-ghost btn-clear" id="clear-filters">Clear filters</button>
           </div>
         </div>
+        <p class="field-error filter-range-error" id="filter-range-error" hidden>
+          End date must be on or after the start date.
+        </p>
       </section>
 
       <section class="board-meta">
         <p id="result-count" role="status" tabindex="-1">Loading events…</p>
+        <div class="board-notices" id="refresh-notice" role="alert"></div>
+        <div class="board-notices" id="status-notice" role="status"></div>
       </section>
 
       <section class="board" id="board" aria-label="Events"></section>
@@ -111,7 +113,7 @@
               name="description"
               maxlength="600"
               rows="4"
-              placeholder="What riders should know"
+              placeholder="What participants should know"
             ></textarea>
           </label>
         </div>
