@@ -46,7 +46,7 @@ For local development, run `npx wrangler d1 migrations apply DB --local --env de
 ## Submit flow
 
 1. **Add an event** opens `<dialog id="event-dialog">`. Fields: name, event date, register-by date, cost, category, and optional location, description, registration URL, and more info URL.
-2. `public/app.js` posts JSON to the relative `api/submissions` (`public/submission-endpoint.js`; its `*.github.io` fallback to the legacy Worker is dead code now that Pages is retired).
+2. `public/app.js` posts JSON to the relative `api/submissions` (`SUBMISSION_URL` in `public/submission-endpoint.js`), on the same origin.
 3. `worker/router.js` sends it to `handleRequest` in `worker/index.js`, which calls `handleSubmission` in `worker/submissions.js` (contract: `docs/api/openapi.yaml`). Errors are `{ error: { code, message } }`.
    - Allows only origins in `ALLOWED_ORIGINS` (`wrangler.jsonc`). Anything else is 403. Preflight from an allowed origin is 204.
    - Rejects a body over 8000 bytes (413) and non-JSON (400).

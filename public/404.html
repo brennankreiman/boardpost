@@ -180,27 +180,16 @@
     <div class="grain" aria-hidden="true"></div>
 
     <header class="site-header">
-      <p class="brand"><a href="/" data-board-link>boardpost</a></p>
+      <p class="brand"><a href="/">boardpost</a></p>
     </header>
 
     <main>
       <h1>That page isn't here.</h1>
       <p>The link may be old, or the address may have a typo. The events are still on the board.</p>
       <div class="actions">
-        <a class="btn" href="/" data-board-link>Go to the board</a>
+        <a class="btn" href="/">Go to the board</a>
       </div>
     </main>
 
-    <script>
-      // Board root. "/" on localhost and the custom domain. On a GitHub Pages
-      // project site the board lives under the first path segment
-      // (https://<user>.github.io/boardpost/). Without JS the links fall back to "/".
-      (function () {
-        var first = location.pathname.split("/").filter(Boolean)[0];
-        var base = /\.github\.io$/.test(location.hostname) && first ? "/" + first + "/" : "/";
-        var links = document.querySelectorAll("[data-board-link]");
-        for (var i = 0; i < links.length; i++) links[i].setAttribute("href", base);
-      })();
-    </script>
   </body>
 </html>
