@@ -1,7 +1,7 @@
 import { filterEvents, todayISODate } from "./lib/filter-events.js";
 import { listCategories } from "./lib/categories.js";
 import { eventIdFromSearch, searchWithEventId, usesDesktopDetail } from "./lib/event-detail.js";
-import { submissionErrorMessage, submissionUrl } from "./submission-endpoint.js";
+import { SUBMISSION_URL, submissionErrorMessage } from "./submission-endpoint.js";
 import {
   COPY,
   DATE_DEBOUNCE_MS,
@@ -55,7 +55,6 @@ const detailDescription = document.getElementById("detail-description");
 const detailMore = document.getElementById("detail-more");
 const detailRegister = document.getElementById("detail-register");
 
-const SUBMISSION_URL = submissionUrl(window.location.hostname);
 const CLOSES_SOON_DAYS = 14;
 
 const dateFmt = new Intl.DateTimeFormat("en-US", {

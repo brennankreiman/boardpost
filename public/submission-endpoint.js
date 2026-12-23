@@ -1,28 +1,17 @@
 /**
  * Where the submit form posts, and how to read its error body (QA-P0-03).
  *
- * The board posts to the relative `api/submissions`, which the staging and production Workers
- * route to the submission handler on the same origin.
- *
- * Until cutover, GitHub Pages still serves this same `public/` folder. Pages is static, so a
- * relative POST there fails. On `*.github.io` the form keeps posting to the legacy
- * `boardpost-submissions` Worker, whose ALLOWED_ORIGINS already lists that origin. Remove the
- * fallback once Pages serves only the redirect stub.
+ * The board posts to the relative `api/submissions`, which the Worker routes to the submission
+ * handler on the same origin. GitHub Pages is retired, so there is no other host to post from.
  *
  * Pure: no DOM access, so it can be unit-tested with node:test.
  */
 
-export const RELATIVE_SUBMISSION_URL = "api/submissions";
-export const LEGACY_SUBMISSION_URL = "https://boardpost-submissions.brennankreiman.workers.dev";
-
-/** @param {string} hostname e.g. `location.hostname` */
-export function submissionUrl(hostname) {
-  return /\.github\.io$/i.test(String(hostname ?? "")) ? LEGACY_SUBMISSION_URL : RELATIVE_SUBMISSION_URL;
-}
+export const SUBMISSION_URL = "api/submissions";
 
 /**
  * The visitor-safe message from an error body, or "" when there isn't one.
- * Reads today's `{ "error": "..." }` and the Phase 1 `{ "error": { "code", "message" } }`.
+ * Reads `{ "error": { "code", "message" } }`, and the older `{ "error": "..." }` string.
  */
 export function submissionErrorMessage(payload) {
   const error = payload?.error;
