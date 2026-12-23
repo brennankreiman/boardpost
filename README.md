@@ -45,8 +45,8 @@ Requires Node 22.12 or later.
 
 ```bash
 npm install
-npx wrangler d1 migrations apply DB --local --env dev   # local D1 with the schema and imported events
-npm run worker:dev -- --env dev                          # site and /api on http://localhost:8787
+npx wrangler d1 migrations apply DB --local   # local D1 with the schema and imported events
+npm run worker:dev                             # site and /api on http://localhost:8787
 npm test
 ```
 

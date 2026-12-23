@@ -6,8 +6,8 @@ Maps each environment to its hosting, data, and Stripe Sandbox. **Names and IDs 
 
 | | local | staging | production |
 | --- | --- | --- | --- |
-| URL | `http://localhost:8787` (`npm run worker:dev -- --env dev`, site plus API); `http://localhost:3000` (`npm start`, static only) | `https://staging.boardpost.app` | `https://boardpost.app` |
-| Worker name / `wrangler` env | `boardpost-dev` / `dev` | `boardpost-staging` / `staging` | `boardpost-production` / `production` |
+| URL | `http://localhost:8787` (`npm run worker:dev`, site plus API); `http://localhost:3000` (`npm start`, static only) | `https://staging.boardpost.app` | `https://boardpost.app` |
+| Worker name / `wrangler` env | `boardpost-dev` / top level (never deployed) | `boardpost-staging` / `staging` | `boardpost-production` / `production` |
 | Submissions (Phase 0) | 503 without a local token | **503 by design**: no `GITHUB_TOKEN` (D20 b) until Phase 1 moves submissions to D1 | GitHub issues in `brennankreiman/boardpost` (as today) |
 | Deploys | never deployed | CI on merge to `cursor/cycling-events-board-mvp` | CI manual promote |
 | D1 database | `--local` | _TBD (Phase 1)_ | _TBD (Phase 1)_ |

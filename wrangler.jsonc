@@ -1,70 +1,58 @@
 {
   "$schema": "./node_modules/wrangler/config-schema.json",
-  "name": "boardpost-submissions",
+  // The top level is the local dev config and is never deployed: CI deploys only
+  // --env staging and --env production (.github/workflows/deploy.yml). Local full stack, site
+  // and /api on one origin: npm run worker:dev (http://localhost:8787).
+  // Envs inherit main, compatibility_*, preview_urls and observability from here; each deployed
+  // env sets its own name, workers_dev, triggers, routes and assets (test/worker-config.test.js).
+  "name": "boardpost-dev",
   "main": "worker/index.js",
   "compatibility_date": "2026-11-23",
   "compatibility_flags": ["nodejs_compat"],
-  "workers_dev": true,
+  "workers_dev": false,
   "preview_urls": false,
   "observability": {
     "enabled": true,
     "logs": { "enabled": true, "head_sampling_rate": 1 },
     "traces": { "enabled": true, "head_sampling_rate": 0.01 }
   },
+  // Local D1 only (`--local`); this ID names no real database. Apply migrations with
+  // npx wrangler d1 migrations apply DB --local
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "boardpost-dev",
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  // Nightly at 03:17 UTC: retry review issues GitHub refused at submit time, export the
+  // published events to R2 (BACKUPS), and prune idempotency records older than 30 days.
+  "triggers": { "crons": ["17 3 * * *"] },
+  // Moderation API: 120 requests a minute per token actor (decision H). One namespace per env.
+  "ratelimits": [{ "name": "MODERATION_RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } }],
+  "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "boardpost-backups-dev" }],  // Local only (wrangler dev --local); never deployed.
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS",
+    "run_worker_first": ["/api", "/api/*"],
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  },
+  // vars and secrets are not inherited, so each env repeats them.
   "vars": {
     "GITHUB_OWNER": "brennankreiman",
     "GITHUB_REPO": "boardpost",
-    "ALLOWED_ORIGINS": "http://localhost:3000,http://127.0.0.1:3000,https://brennankreiman.github.io"
+    "ALLOWED_ORIGINS": "http://localhost:8787,http://127.0.0.1:8787",
+    // Core kill switch for bot publishing (D-3 item 8). Only the product owner changes it.
+    "BOT_PUBLISH_ENABLED": "false"
   },
   "secrets": {
     "required": ["GITHUB_TOKEN"]
   },
-  // Everything above is the live legacy boardpost-submissions Worker and must not gain an
-  // assets binding: with assets bound, POST / (today's form URL) returns 405 before the Worker
-  // runs. Static assets live only in named envs (test/worker-config.test.js guards this).
   "env": {
-    // Local full-stack dev: npm run worker:dev -- --env dev  (site + /api on one origin).
-    // Never deployed; CI deploys only staging and production.
-    "dev": {
-      "name": "boardpost-dev",
-      "workers_dev": false,
-      // Local D1 only (`--local`); this ID names no real database. Apply migrations with
-      // npx wrangler d1 migrations apply DB --local --env dev
-      "d1_databases": [
-        {
-          "binding": "DB",
-          "database_name": "boardpost-dev",
-          "database_id": "00000000-0000-0000-0000-000000000000",
-          "migrations_dir": "migrations"
-        }
-      ],
-      // Nightly at 03:17 UTC: retry review issues GitHub refused at submit time, export the
-      // published events to R2 (BACKUPS), and prune idempotency records older than 30 days.
-      "triggers": { "crons": ["17 3 * * *"] },
-      // Moderation API: 120 requests a minute per token actor (decision H). One namespace per env.
-      "ratelimits": [{ "name": "MODERATION_RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } }],
-      "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "boardpost-backups-dev" }],  // Local only (wrangler dev --local); never deployed.
-      "assets": {
-        "directory": "./public",
-        "binding": "ASSETS",
-        "run_worker_first": ["/api", "/api/*"],
-        "html_handling": "auto-trailing-slash",
-        "not_found_handling": "404-page"
-      },
-      // vars and secrets are not inherited, so each env repeats them.
-      "vars": {
-        "GITHUB_OWNER": "brennankreiman",
-        "GITHUB_REPO": "boardpost",
-        "ALLOWED_ORIGINS": "http://localhost:8787,http://127.0.0.1:8787",
-        // Core kill switch for bot publishing (D-3 item 8). Only the product owner changes it.
-        "BOT_PUBLISH_ENABLED": "false"
-      },
-      "secrets": {
-        "required": ["GITHUB_TOKEN"]
-      }
-    },
     // Deployed only by CI (.github/workflows/deploy.yml). Each env answers only on its custom
-    // domain (workers_dev off). The legacy top level above never gets these origins.
+    // domain (workers_dev off).
     "staging": {
       "name": "boardpost-staging",
       "workers_dev": false,

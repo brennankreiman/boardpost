@@ -18,4 +18,4 @@ Read `AGENTS.md` before changing the board, the year files, or the submission Wo
 - Import validation and duplicate checks from `public/lib`. Do not copy them.
 - `GITHUB_TOKEN` is a Worker secret. Never commit it or `.dev.vars`.
 - Page assets use relative URLs; root-absolute URLs (such as `/fonts/`) are fine on the Worker origin. Deploys run only in CI.
-- Run locally with `npm run worker:dev -- --env dev` after applying local D1 migrations. After a behavior change, run `npm test`.
+- Run locally with `npm run worker:dev` after applying local D1 migrations (`npx wrangler d1 migrations apply DB --local`). After a behavior change, run `npm test`.

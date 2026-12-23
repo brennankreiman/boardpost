@@ -217,7 +217,7 @@ Timing constants (JS, `public/board-data.js`): `SKELETON_DELAY_MS = 300`, `REQUE
 
 ## 6. Testing the states locally
 
-No page-level mock ships. The decisions (query, response handling, empty kind, error copy) are pure functions in `public/board-data.js`, unit-tested in `test/board-data.test.js`. In the browser, against `wrangler dev --env dev`:
+No page-level mock ships. The decisions (query, response handling, empty kind, error copy) are pure functions in `public/board-data.js`, unit-tested in `test/board-data.test.js`. In the browser, against `npm run worker:dev` (`wrangler dev`):
 
 | State | How |
 |---|---|
