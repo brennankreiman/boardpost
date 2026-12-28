@@ -9,7 +9,7 @@ const baseEnv = {
   GITHUB_TOKEN: "test-token",
   GITHUB_OWNER: "brennankreiman",
   GITHUB_REPO: "boardpost",
-  ALLOWED_ORIGINS: "http://localhost:3000,https://brennankreiman.github.io",
+  ALLOWED_ORIGINS: "http://localhost:8787,https://boardpost.app",
 };
 
 const submission = {
@@ -22,7 +22,7 @@ const submission = {
   registrationUrl: "https://example.com/fondo",
 };
 
-function request(body, { method = "POST", origin = "http://localhost:3000", raw } = {}) {
+function request(body, { method = "POST", origin = "http://localhost:8787", raw } = {}) {
   return new Request("https://boardpost.example/api/submissions", {
     method,
     headers: { Origin: origin, "Content-Type": "application/json" },
@@ -90,7 +90,7 @@ describe("POST /api/submissions: request checks (no D1 needed)", () => {
   it("answers a preflight from an allowed origin, and 403 with no body otherwise", async () => {
     const ok = await handleRequest(request(undefined, { method: "OPTIONS" }), baseEnv);
     assert.equal(ok.status, 204);
-    assert.equal(ok.headers.get("Access-Control-Allow-Origin"), "http://localhost:3000");
+    assert.equal(ok.headers.get("Access-Control-Allow-Origin"), "http://localhost:8787");
     const refused = await handleRequest(request(undefined, { method: "OPTIONS", origin: "https://evil.example" }), baseEnv);
     assert.equal(refused.status, 403);
     assert.equal(await refused.text(), "");
@@ -134,7 +134,7 @@ describe("POST /api/submissions into D1", { skip: !hasSqlite && "node:sqlite is 
     const { githubFetch, issueCalls } = githubMock({ number: 77 });
     const response = await handleRequest(request({ ...submission, description: " Bring lights. " }), env, githubFetch);
     assert.equal(response.status, 201);
-    assert.equal(response.headers.get("Access-Control-Allow-Origin"), "http://localhost:3000");
+    assert.equal(response.headers.get("Access-Control-Allow-Origin"), "http://localhost:8787");
     assert.deepEqual(await response.json(), { ok: true });
 
     const [row] = rows(db);
