@@ -334,9 +334,13 @@ export async function main(argv, { wrangler = runWrangler, bucket, now = new Dat
   return { plan, written: true, missed };
 }
 
-async function askEnvName(env) {
-  if (!process.stdin.isTTY) return false;
-  const rl = createInterface({ input: process.stdin, output: process.stdout });
+/**
+ * The remote-write confirmation: the person must type the env name. With no terminal on stdin
+ * (a script, CI, or an agent's shell) it refuses without asking, so nothing is written.
+ */
+export async function askEnvName(env, { input = process.stdin, output = process.stdout } = {}) {
+  if (!input.isTTY) return false;
+  const rl = createInterface({ input, output });
   try {
     return (await rl.question(`This writes to the ${env} database. Type ${env} to continue: `)).trim() === env;
   } finally {

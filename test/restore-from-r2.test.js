@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { exportToR2 } from "../worker/nightly.js";
 import { normalizeName, normalizeUrl } from "../public/lib/duplicates.js";
-import { main, parseArgs, planRestore, restoreSql, snapshotPrefix, sportForCategory, ROW_COLUMNS } from "../scripts/restore-from-r2.js";
+import { askEnvName, main, parseArgs, planRestore, restoreSql, snapshotPrefix, sportForCategory, ROW_COLUMNS } from "../scripts/restore-from-r2.js";
 import { createD1, hasSqlite } from "./fakes/d1.js";
 
 const skip = !hasSqlite && "node:sqlite is not available";
@@ -226,6 +226,25 @@ describe("restore: the SQL", { skip }, () => {
     assert.deepEqual(logs, [{ event_id: "evt-b", actor: "admin:restore", action: "publish", decision: "restore_insert" }]);
   });
 
+  // Each UPDATE guard on its own: the other one still matches the plan.
+  const driftCases = [
+    ["only its revision changed (still published)", "UPDATE events SET revision = revision + 1 WHERE id = 'evt-a'", { status: "published", revision: 2 }],
+    ["only its status changed (same revision)", "UPDATE events SET status = 'cancelled' WHERE id = 'evt-a'", { status: "cancelled", revision: 1 }],
+  ];
+  for (const [title, change, expected] of driftCases) {
+    it(`leaves a published row whose ${title} after the dry run`, () => {
+      const db = emptyD1();
+      insert(db, { id: "evt-a", status: "published", cost_text: "$1" });
+      const plan = planRestore([event({ id: "evt-a" })], rowsFor(db));
+      assert.equal(plan.updates.length, 1);
+      db.sqlite.prepare(change).run();
+      db.sqlite.exec(restoreSql(plan, { runAt: restoredAt.toISOString(), snapshot: "latest" }));
+      const a = db.sqlite.prepare("SELECT status, cost_text, revision FROM events WHERE id = 'evt-a'").get();
+      assert.deepEqual({ ...a }, { ...expected, cost_text: "$1" });
+      assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM moderation_log").get().n, 0);
+    });
+  }
+
   it("does not insert over a live row that appeared after the dry run", () => {
     const db = emptyD1();
     const plan = planRestore([event({ id: "evt-a" })], rowsFor(db));
@@ -316,6 +335,32 @@ describe("restore: command line", { skip }, () => {
     assert.equal(result.written, false);
     assert.equal(wrangler.writes().length, 0);
     for (const args of wrangler.calls) assert.deepEqual(args.slice(-3), ["--remote", "--env", "production"]);
+  });
+
+  it("the confirmation refuses without a terminal on stdin, without asking", { timeout: 2000 }, async () => {
+    const output = { write: () => assert.fail("must not prompt") };
+    assert.equal(await askEnvName("production", { input: { isTTY: false }, output }), false);
+    assert.equal(await askEnvName("production", { input: { isTTY: undefined }, output }), false);
+  });
+
+  it("a remote write from a non-interactive shell (the default confirmation) writes nothing", { timeout: 2000 }, async (t) => {
+    const db = emptyD1();
+    const bucket = memoryBucket();
+    bucket.set("latest/events/index.json", '{\n  "years": [2027]\n}\n');
+    bucket.set("latest/events/2027.json", `${JSON.stringify([event({ id: "evt-a" })], null, 2)}\n`);
+    const wrangler = fakeWrangler(db, bucket);
+    const tty = Object.getOwnPropertyDescriptor(process.stdin, "isTTY");
+    Object.defineProperty(process.stdin, "isTTY", { value: false, configurable: true });
+    t.after(() => (tty ? Object.defineProperty(process.stdin, "isTTY", tty) : delete process.stdin.isTTY));
+    const output = [];
+    const result = await main(["--snapshot", "latest", "--remote", "--env", "production", "--write"], {
+      wrangler,
+      bucket: BUCKET,
+      log: (line) => output.push(line),
+    });
+    assert.equal(result.written, false);
+    assert.equal(wrangler.writes().length, 0);
+    assert.equal(output.at(-1), "Not confirmed; nothing written.");
   });
 
   it("refuses a snapshot that fails the year-file checks, before reading D1", async () => {

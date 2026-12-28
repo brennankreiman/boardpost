@@ -116,6 +116,8 @@ Use this only if published events are lost or damaged in D1, for example after a
 
 **Pick the backup.** In the Cloudflare dashboard, open R2, then `boardpost-backups-production` (or `-staging`), then `snapshots/`. Pick the last date from before the damage. Prefer a dated snapshot to `latest`, because `latest/` is rewritten at 03:17 UTC every night. If the published events were wiped, the next nightly run makes `latest/` empty too (see the nightly backup note below).
 
+**If the backup fails the checks.** The script checks every event in the backup the same way the year-file import did: required fields, real dates, a known category, and no duplicates inside the backup. One invalid event stops the whole restore before D1 is even read, so nothing is written. It prints each problem with its file and event id. Try the next older dated snapshot. If every snapshot fails the same way, for example because a validation rule changed since the backup was made, stop and ask a developer. Don't edit the backup files in R2.
+
 **Run it** from an up-to-date checkout of the default branch, after `npm install`, logged in with `npx wrangler login`:
 
 1. **Rehearse on staging (optional).** This shows the output format:
