@@ -17,11 +17,9 @@ Maps each environment to its hosting, data, and Stripe Sandbox. **Names and IDs 
 | Stripe Sandbox name / account ID | _TBD (P0-ORC-2)_ | _TBD (P0-ORC-2)_ | n/a until go-live |
 | Secrets source | `.dev.vars` (filled by the product owner from `.dev.vars.example`) | Worker secrets, set by the product owner | Worker secrets, set by the product owner |
 
-## Today (before cutover)
+## History
 
-- Site: GitHub Pages, `https://brennankreiman.github.io/boardpost/`, from `.github/workflows/pages.yml`.
-- Worker: `boardpost-submissions` at `https://boardpost-submissions.brennankreiman.workers.dev`.
-- **Cutover (D-9, short window):** once production on `boardpost.app` is verified, Pages serves a redirect stub briefly, then `pages.yml` and the legacy `boardpost-submissions` Worker are retired. `https://boardpost.app` is the production Worker's only allowed origin (P0-API-4), and it is never added to the legacy Worker's.
+GitHub Pages and the legacy `boardpost-submissions` Worker (`*.workers.dev`) served the site and the form until the Phase 0 cutover (D-9; Phase 0 was accepted on 2026-12-14). Both are retired, and `pages.yml` is gone. The top level of `wrangler.jsonc` is now the local dev config (C1).
 
 ## Secrets by environment (names only)
 
