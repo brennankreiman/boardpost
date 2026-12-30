@@ -121,6 +121,7 @@ Current list: Alleycat, Charity, Cycle Messenger, Cyclocross, Gravel, MTB, Other
 | `worker/events.js`, `worker/submissions.js` | `GET /api/events`; `POST /api/submissions` and the issue retry |
 | `migrations/` | D1 schema (`0001`) and the year-file import (`0002`) |
 | `scripts/import-year-files.js` | Generates `0002` from the year files |
+| `scripts/restore-from-r2.js` | Restores published events from an R2 backup into D1. Dry run by default; `--write` applies. Agents run it local only, never with `--remote`; the remote restore is the product owner's (`docs/api/moderation-runbook.md` section 5) |
 | `wrangler.jsonc` | Worker envs (dev, staging, production), D1 bindings, allowed origins |
 | `docs/api/` | Phase 1 contract and OpenAPI |
 | `server.js` | Static-only local server |
@@ -138,6 +139,8 @@ npm start                         # http://localhost:3000, static only (no /api)
 ```
 
 Node 22.12 or later. Wrangler 4. The Worker uses `nodejs_compat` because it imports the shared modules. Deploys run only in CI.
+
+Agents never run `scripts/restore-from-r2.js` with `--remote`. Only the product owner restores staging or production, following `docs/api/moderation-runbook.md` section 5. Agents use it against the local dev D1 and bucket only.
 
 ## What is live
 

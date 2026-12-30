@@ -41,14 +41,22 @@ const KNOWN_FIELDS = new Set([
 
 /** All events from index.json's years, in file order. Throws on any problem. */
 export function loadYearFiles(dir = EVENTS_DIR) {
-  const { years } = JSON.parse(readFileSync(path.join(dir, "index.json"), "utf8"));
+  return parseYearFiles((name) => readFileSync(path.join(dir, name), "utf8"));
+}
+
+/**
+ * The same checks on year files read through `readText(name)` (`index.json`, `<year>.json`), so
+ * an R2 snapshot is validated exactly like the repo files (scripts/restore-from-r2.js).
+ */
+export function parseYearFiles(readText, { label = "year files" } = {}) {
+  const { years } = JSON.parse(readText("index.json"));
   if (!Array.isArray(years) || years.length === 0) throw new Error("index.json lists no years");
 
   const events = [];
   const problems = [];
   const ids = new Set();
   for (const year of years) {
-    const rows = JSON.parse(readFileSync(path.join(dir, `${year}.json`), "utf8"));
+    const rows = JSON.parse(readText(`${year}.json`));
     if (!Array.isArray(rows)) throw new Error(`${year}.json is not an array`);
     for (const event of rows) {
       const label = `${year}.json ${event?.id ?? "(no id)"}`;
@@ -67,7 +75,7 @@ export function loadYearFiles(dir = EVENTS_DIR) {
   for (const dup of findDuplicates(events)) {
     problems.push(`duplicate ${dup.match}+date: ${dup.id} and ${dup.otherId}`);
   }
-  if (problems.length) throw new Error(`year files are not importable:\n${problems.join("\n")}`);
+  if (problems.length) throw new Error(`${label} are not importable:\n${problems.join("\n")}`);
   return events;
 }
 
