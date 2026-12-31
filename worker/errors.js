@@ -28,6 +28,8 @@ export function internalErrorResponse(request, err) {
   });
 }
 
+// Mirrors public/404.html: the same tokens (docs/design/system.md section 8), wordmark, serif
+// heading and button, so the two error pages look alike. Keep them in step when either changes.
 export const ERROR_PAGE = `<!DOCTYPE html>
 <html lang="en">
   <head>
@@ -37,38 +39,81 @@ export const ERROR_PAGE = `<!DOCTYPE html>
     <title>Something went wrong — boardpost</title>
     <link rel="stylesheet" href="/fonts/fonts.css" />
     <style>
+      :root {
+        --color-text: #1c1a16;
+        --color-text-muted: #5d584e;
+        --color-bg: #faf8f3;
+        --color-accent: #c8f135;
+        --color-accent-hover: #d8ff4f;
+        --color-on-accent: #15200c;
+        --color-focus: #1f2a18;
+        --font-display: "Syne", system-ui, sans-serif;
+        --font-body: "Inter", system-ui, sans-serif;
+        --font-serif: "Newsreader", Georgia, serif;
+        --page-gutter: clamp(1.25rem, 4vw, 3.5rem);
+      }
+      *, *::before, *::after { box-sizing: border-box; }
+      html { color-scheme: light; }
       body {
         margin: 0;
         min-height: 100vh;
-        font-family: "DM Sans", system-ui, sans-serif;
-        color: #12160f;
-        background: linear-gradient(180deg, #f3f7ee, #cfdcbc);
+        font-family: var(--font-body);
+        line-height: 1.45;
+        color: var(--color-text);
+        background: var(--color-bg);
       }
-      main { max-width: 36rem; padding: 4rem 1.5rem; margin: 0 auto; }
-      .brand { font-family: "Syne", system-ui, sans-serif; font-weight: 700; margin: 0 0 3rem; }
+      .site-header { padding: 2.5rem var(--page-gutter) 1.25rem; }
+      .brand {
+        margin: 0;
+        font-family: var(--font-display);
+        font-weight: 800;
+        font-size: clamp(2rem, min(max(2.6rem, 7vw), 12vw - 0.4rem), 4.4rem);
+        letter-spacing: -0.04em;
+        line-height: 0.95;
+      }
       .brand a { color: inherit; text-decoration: none; }
-      h1 { font-family: "Syne", system-ui, sans-serif; font-size: 2rem; line-height: 1.15; margin: 0 0 1rem; }
-      p { color: #4a5842; line-height: 1.5; }
-      .btn {
-        display: inline-block;
-        margin-top: 1rem;
-        padding: 0.75rem 1.25rem;
-        border-radius: 999px;
-        background: #c8f135;
-        color: #15200c;
-        font-weight: 600;
-        text-decoration: none;
+      main { padding: 0 var(--page-gutter) 4rem; max-width: calc(65ch + 2 * var(--page-gutter)); }
+      h1 {
+        margin: 1.25rem 0 0;
+        font-family: var(--font-serif);
+        font-weight: 500;
+        font-size: 1.6rem;
+        letter-spacing: -0.03em;
+        line-height: 1.15;
       }
-      .btn:hover { background: #d8ff4f; }
-      .btn:focus-visible, .brand a:focus-visible { outline: 3px solid #1f2a18; outline-offset: 3px; }
+      main p { margin: 0.6rem 0 0; font-size: 1.05rem; color: var(--color-text-muted); }
+      .actions { margin-top: 1.25rem; }
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        min-height: 2.75rem;
+        padding: 0.8rem 1.2rem;
+        border-radius: 999px;
+        font: 700 0.92rem / 1.2 var(--font-body);
+        text-decoration: none;
+        background: var(--color-accent);
+        color: var(--color-on-accent);
+        transition: background 0.15s ease, transform 0.15s ease;
+      }
+      .btn:hover { background: var(--color-accent-hover); transform: translateY(-1px); }
+      a:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+      @media (prefers-reduced-motion: reduce) {
+        .btn { transition: none; }
+        .btn:hover { transform: none; }
+      }
     </style>
   </head>
   <body>
-    <main>
+    <header class="site-header">
       <p class="brand"><a href="/">boardpost</a></p>
+    </header>
+    <main>
       <h1>Something went wrong.</h1>
       <p>The board hit an error on our side. Try again in a moment.</p>
-      <a class="btn" href="/">Go to the board</a>
+      <div class="actions">
+        <a class="btn" href="/">Go to the board</a>
+      </div>
     </main>
   </body>
 </html>
