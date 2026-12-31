@@ -103,6 +103,24 @@ describe("security headers", () => {
     }
   });
 
+  it("the rewritten /?event=<id> page gets the set too", async () => {
+    const index = readFileSync(path.join(publicDir, "index.html"), "utf8");
+    const DB = {
+      prepare: () => ({
+        bind: () => ({
+          first: async () => ({
+            id: "evt-a1b2c3d4", sport: "cycling", name: "Spring Gravel", event_date: "2027-04-03", registration_deadline: "2027-03-20",
+            cost_text: "$50", category: "Gravel", location: null, registration_url: null, more_info_url: null, description: null, source: "seed",
+          }),
+        }),
+      }),
+    };
+    const ASSETS = { fetch: async () => new Response(index, { headers: { "Content-Type": "text/html" } }) };
+    const res = await worker.fetch(new Request(`${host}/?event=evt-a1b2c3d4`), { DB, ASSETS }, { waitUntil() {} });
+    assert.match(await res.text(), /<title>Spring Gravel · boardpost<\/title>/);
+    for (const [name, value] of Object.entries(SECURITY_HEADERS)) assert.equal(res.headers.get(name), value, name);
+  });
+
   it("error responses from the top-level catch get the set too (JSON 500 and the error page)", async (t) => {
     t.mock.method(console, "error", () => {});
     const boom = () => {
@@ -126,31 +144,28 @@ describe("security headers", () => {
   });
 });
 
-describe("long caching for versioned files (fonts and images)", () => {
-  // Only versioned files (name.vN.ext) are cached for a year as immutable. A versioned file never
-  // changes: a new version gets the next number (and whatever references it points to it). Pin
-  // the hash of each versioned file here when it is added.
+describe("long caching for versioned files", () => {
+  // /img/* is cached for a year as immutable, so every file there must be versioned
+  // (name.vN.ext) and never change: a new version gets the next number, and whatever references
+  // it points to it. Pin the hash of each file here when it is added.
   const PINNED = {
     "img/apple-touch-icon.v1.png": "aaa83dfe8bcf5521c0660548083a5e5ea5088baa289de567c0aee0c6b93e50fa",
     "img/share.v1.png": "2233ceaf63a524d67056afc7be308e479d2fc2fbc923e67471c009568bda17a0",
   };
 
-  it("/fonts/*.v*.woff2 and /img/*.v*.png are cached for a year as immutable; nothing else is", () => {
+  it("only /img/* is cached for a year as immutable, and every pattern has at most one splat", () => {
     const rules = parseHeadersFile();
     const cached = rules.filter((rule) => rule.headers.has("Cache-Control"));
-    assert.deepEqual(cached.map((rule) => [rule.pattern, rule.headers.get("Cache-Control")]), [
-      ["/fonts/*.v*.woff2", "public, max-age=31536000, immutable"],
-      ["/img/*.v*.png", "public, max-age=31536000, immutable"],
-    ]);
+    assert.deepEqual(cached.map((rule) => [rule.pattern, rule.headers.get("Cache-Control")]), [["/img/*", "public, max-age=31536000, immutable"]]);
+    // _headers allows a single splat per URL; a second one makes the rule never match.
+    for (const rule of rules) assert.ok((rule.pattern.match(/\*/g) ?? []).length <= 1, rule.pattern);
   });
 
-  it("no versioned file changed in place, and each one is pinned", () => {
-    const versioned = [
-      ...readdirSync(path.join(publicDir, "fonts")).filter((name) => /\.v\d+\.woff2$/.test(name)).map((name) => `fonts/${name}`),
-      ...readdirSync(path.join(publicDir, "img")).filter((name) => /\.v\d+\.png$/.test(name)).map((name) => `img/${name}`),
-    ];
-    assert.ok(versioned.length >= 2);
-    for (const name of versioned) {
+  it("every file under public/img is versioned, pinned, and unchanged", () => {
+    const files = readdirSync(path.join(publicDir, "img")).map((name) => `img/${name}`);
+    assert.ok(files.length >= 2);
+    for (const name of files) {
+      assert.match(name, /^img\/[a-z0-9-]+\.v\d+\.[a-z0-9]+$/, `${name}: files in /img/ must be versioned (name.vN.ext)`);
       const hash = createHash("sha256").update(readFileSync(path.join(publicDir, name))).digest("hex");
       assert.ok(name in PINNED, `pin the SHA-256 of ${name} (${hash}) in this test`);
       assert.equal(hash, PINNED[name], `${name} changed in place: ship it as the next version`);

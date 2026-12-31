@@ -13,11 +13,11 @@
   ! Content-Security-Policy
   Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data:; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://cloudflareinsights.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'
 
-# Versioned files (name.vN.ext) never change: a changed file ships as the next version, and
-# test/security-headers.test.js pins each versioned file's SHA-256. So browsers may keep them
-# for a year. Unversioned names keep the default revalidating cache.
-/fonts/*.v*.woff2
-  Cache-Control: public, max-age=31536000, immutable
-
-/img/*.v*.png
+# Every file in /img/ is versioned (name.vN.ext) and never changes: a changed file ships as the
+# next version, and test/security-headers.test.js enforces the names and pins each file's
+# SHA-256. So browsers may keep them for a year. (One splat per pattern is all _headers allows,
+# so the rule covers the folder, and the test keeps unversioned files out of it.) Fonts keep the
+# default revalidating cache until they move to versioned names; then /fonts/*.woff2 gets the
+# same rule and the same test.
+/img/*
   Cache-Control: public, max-age=31536000, immutable
