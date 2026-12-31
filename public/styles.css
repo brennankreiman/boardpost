@@ -434,18 +434,131 @@ main {
   background: var(--color-bg-alt);
 }
 
-/* Month breaks in the list. Headings, so screen-reader heading navigation jumps by month. */
-.month-heading {
-  margin: var(--space-sm) 0 0;
-  font-family: var(--font-serif);
-  font-size: var(--text-2xl);
-  font-weight: var(--weight-medium);
-  letter-spacing: -0.015em;
-  color: var(--color-text);
+/* Month strip (schedule look): big serif month names with counts, a heavy rule underneath.
+   Cells wrap onto more rows instead of scrolling sideways; phones get four per row. */
+.month-strip ul {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
+  margin: 0 0 var(--space-xs);
+  padding: 0;
+  list-style: none;
+  overflow: hidden;
+  border-bottom: 3px solid var(--color-text);
 }
 
-.month-heading:first-child {
-  margin-top: 0;
+/* The -1px margin pushes the last column's rule outside the strip, where it is clipped. */
+.month-strip li {
+  display: flex;
+  margin-right: -1px;
+  border-top: 1px solid var(--color-border);
+  border-right: 1px solid var(--color-border);
+}
+
+.month-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  width: 100%;
+  min-height: var(--control-height);
+  margin: 0;
+  padding: var(--space-xs) var(--space-xs) var(--space-sm);
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+button.month-cell:hover {
+  background: var(--color-bg-alt);
+}
+
+.month-cell[aria-current="true"] {
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.month-cell:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.month-cell-year,
+.month-cell-count {
+  font-size: var(--text-xs);
+  color: var(--color-text-muted);
+}
+
+.month-cell[aria-current="true"] .month-cell-year,
+.month-cell[aria-current="true"] .month-cell-count {
+  color: var(--color-on-accent);
+}
+
+.month-cell-name {
+  margin: 0.1rem 0 0.2rem;
+  font: var(--weight-medium) 2.5rem / 1 var(--font-serif);
+  letter-spacing: -0.02em;
+}
+
+/* No events that month: not a link. Muted, but still 4.5:1 or better. */
+.month-cell.is-empty {
+  cursor: default;
+}
+
+.month-cell.is-empty .month-cell-name {
+  color: var(--color-text-muted);
+}
+
+/* Month breaks in the list. Headings, so screen-reader heading navigation jumps by month. */
+.month-heading {
+  margin: var(--space-xl) 0 0;
+  font-family: var(--font-serif);
+  font-size: clamp(1.6rem, 3vw, 2.3rem);
+  font-weight: var(--weight-medium);
+  line-height: 1.1;
+  letter-spacing: -0.015em;
+  color: var(--color-text);
+  scroll-margin-top: var(--space-lg);
+}
+
+.month-heading:focus {
+  outline: none;
+}
+
+.month-heading:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.month-lede {
+  margin: 0 0 var(--space-2xs);
+  color: var(--color-text-muted);
+}
+
+/* Phones: four months per row, as in the mockup. */
+@media (max-width: 640px) {
+  .month-strip ul {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .month-cell {
+    padding: var(--space-2xs) var(--space-xs) var(--space-xs);
+  }
+
+  .month-cell-name {
+    font-size: clamp(1.5rem, 8vw, 2.1rem);
+  }
+
+  .month-cell-year,
+  .month-cell-count {
+    font-size: var(--text-2xs);
+    white-space: nowrap;
+  }
+
+  .month-heading {
+    margin-top: var(--space-lg);
+  }
 }
 
 .share-status {

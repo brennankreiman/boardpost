@@ -5,7 +5,15 @@ import { SUBMISSION_URL, submissionErrorMessage } from "./submission-endpoint.js
 import { submissionDateIssues } from "./lib/validate-submission.js";
 import { dateFieldErrors, responseIssues } from "./form-errors.js";
 import { eventIcs, icsFileName } from "./calendar.js";
-import { documentTitle, eventShareUrl, groupByMonth, registrationStatus } from "./event-display.js";
+import {
+  documentTitle,
+  eventShareUrl,
+  groupByMonth,
+  monthHeadingId,
+  monthStrip,
+  monthSummary,
+  registrationStatus,
+} from "./event-display.js";
 import {
   COPY,
   DATE_DEBOUNCE_MS,
@@ -351,10 +359,52 @@ function renderEvents(events) {
       `;
   };
 
-  // Month headings between rows (the list is already sorted by date).
-  board.innerHTML = groupByMonth(events)
-    .map((group) => `<h2 class="month-heading">${escapeHtml(group.label)}</h2>${group.events.map(rowHtml).join("")}`)
+  // Month strip, then a serif heading and a one-line summary per month (the list is sorted).
+  const today = todayISODate();
+  board.innerHTML =
+    monthStripHtml(events) +
+    groupByMonth(events)
+      .map(
+        (group) => `
+          <h2 class="month-heading" id="${monthHeadingId(group.key)}" tabindex="-1">${escapeHtml(group.label)}</h2>
+          <p class="month-lede">${escapeHtml(monthSummary(group.events, today))}</p>
+          ${group.events.map(rowHtml).join("")}`
+      )
+      .join("");
+}
+
+// The month the strip shows as selected; it follows the visitor's last jump.
+let selectedMonth = null;
+
+/** Strip of months with counts. Each month with events jumps to its heading; empty ones don't. */
+function monthStripHtml(events) {
+  const cells = monthStrip(events);
+  if (cells.length < 2) return "";
+  if (!cells.some((cell) => cell.key === selectedMonth && cell.count)) {
+    selectedMonth = cells.find((cell) => cell.count)?.key ?? null;
+  }
+  const items = cells
+    .map((cell) => {
+      const count = cell.count ? `${cell.count} ${cell.count === 1 ? "event" : "events"}` : "none yet";
+      const inner = `<span class="month-cell-year">${cell.year}</span><span class="month-cell-name">${cell.short}</span><span class="month-cell-count">${count}</span>`;
+      if (!cell.count) return `<li><span class="month-cell is-empty">${inner}</span></li>`;
+      return `<li><button type="button" class="month-cell" data-month="${cell.key}" aria-label="${escapeHtml(`${cell.label}, ${count}`)}" aria-current="${cell.key === selectedMonth}">${inner}</button></li>`;
+    })
     .join("");
+  return `<nav class="month-strip" aria-label="Jump to a month"><ul>${items}</ul></nav>`;
+}
+
+/** Scroll to a month's heading and move focus there, so keyboard and screen-reader users land too. */
+function jumpToMonth(key) {
+  const heading = document.getElementById(monthHeadingId(key));
+  if (!heading) return;
+  selectedMonth = key;
+  for (const cell of board.querySelectorAll(".month-cell[data-month]")) {
+    cell.setAttribute("aria-current", String(cell.dataset.month === key));
+  }
+  const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  heading.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" });
+  heading.focus({ preventScroll: true });
 }
 
 /** Re-render the board. If focus was on an event's name button, put it back there. */
@@ -899,6 +949,11 @@ board.addEventListener("click", (event) => {
   if (!target) return;
   if (target.closest("[data-open-event-form]")) {
     openEventForm();
+    return;
+  }
+  const monthCell = target.closest(".month-cell[data-month]");
+  if (monthCell) {
+    jumpToMonth(monthCell.dataset.month);
     return;
   }
   if (target.closest("[data-clear-filters]")) {
