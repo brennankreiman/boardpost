@@ -58,6 +58,10 @@ paths:
 
         Rows come from D1 only. An env returns an empty list until migration `0002` (the
         year-file import) has been applied to its database.
+
+        Successful responses are kept in Cloudflare's edge cache for 60 s (`s-maxage`), keyed by
+        the URL with sorted query parameters, and are not purged on publish or unpublish: a
+        moderation change shows within at most 60 s.
       parameters:
         - name: board
           in: query

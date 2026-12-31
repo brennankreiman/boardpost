@@ -1,17 +1,21 @@
+import { edgeCached } from "./edge-cache.js";
 import { internalErrorResponse } from "./errors.js";
 import { handleEvents } from "./events.js";
 import { handleBoardPage, handleRobots, handleSitemap } from "./meta.js";
 import { handleModeration } from "./moderation/index.js";
 import { routeRequest } from "./router.js";
+import { withSecurityHeaders } from "./security-headers.js";
 import { exportToR2, pruneIdempotencyKeys } from "./nightly.js";
 import { handleSubmission, retryGithubIssues } from "./submissions.js";
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
+    let response;
     try {
-      return await routeRequest(request, env, {
+      response = await routeRequest(request, env, {
         submissions: (req, workerEnv) => handleRequest(req, workerEnv),
-        events: (req, workerEnv) => handleEvents(req, workerEnv),
+        // Public reads are edge-cached for their s-maxage (worker/edge-cache.js).
+        events: (req, workerEnv) => edgeCached(req, ctx, () => handleEvents(req, workerEnv)),
         moderation: (req, workerEnv) => handleModeration(req, workerEnv),
         page: (req, workerEnv) => handleBoardPage(req, workerEnv),
         robots: (req) => handleRobots(req),
@@ -19,8 +23,11 @@ export default {
       });
     } catch (err) {
       // Never Cloudflare's 1101 page: JSON 500 on /api, the site's error page elsewhere.
-      return internalErrorResponse(request, err);
+      response = internalErrorResponse(request, err);
     }
+    // public/_headers covers static assets only; everything the Worker returns, error responses
+    // included, gets the same set.
+    return withSecurityHeaders(response);
   },
 
   // Nightly cron (wrangler.jsonc triggers): reopen review issues GitHub refused at submit time,
