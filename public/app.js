@@ -2,6 +2,7 @@ import { filterEvents, todayISODate } from "./lib/filter-events.js";
 import { listCategories } from "./lib/categories.js";
 import { eventIdFromSearch, searchWithEventId, usesDesktopDetail } from "./lib/event-detail.js";
 import { SUBMISSION_URL, submissionErrorMessage } from "./submission-endpoint.js";
+import { documentTitle, eventShareUrl, groupByMonth, registrationStatus } from "./event-display.js";
 import {
   COPY,
   DATE_DEBOUNCE_MS,
@@ -54,8 +55,10 @@ const detailCost = document.getElementById("detail-cost");
 const detailDescription = document.getElementById("detail-description");
 const detailMore = document.getElementById("detail-more");
 const detailRegister = document.getElementById("detail-register");
-
-const CLOSES_SOON_DAYS = 14;
+const detailRegisterClosed = document.getElementById("detail-register-closed");
+const detailClosed = document.getElementById("detail-closed");
+const detailShare = document.getElementById("detail-share");
+const detailShareStatus = document.getElementById("detail-share-status");
 
 const dateFmt = new Intl.DateTimeFormat("en-US", {
   month: "short",
@@ -93,14 +96,6 @@ function formatDate(iso) {
   return dateFmt.format(new Date(Date.UTC(y, m - 1, d)));
 }
 
-function daysUntil(iso) {
-  const [y, m, d] = iso.split("-").map(Number);
-  const target = Date.UTC(y, m - 1, d);
-  const today = new Date();
-  const start = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
-  return Math.round((target - start) / 86400000);
-}
-
 function escapeHtml(value) {
   return String(value)
     .replaceAll("&", "&amp;")
@@ -127,18 +122,38 @@ function findFetchedEvent(id) {
   return fetchedEvents.find((event) => event.id === id) ?? null;
 }
 
-function closesSoon(iso) {
-  const days = daysUntil(iso);
-  return days >= 0 && days <= CLOSES_SOON_DAYS;
+function regStatus(iso) {
+  return registrationStatus(iso, todayISODate());
 }
 
 function deadlineClass(iso) {
-  return closesSoon(iso) ? "deadline warn" : "deadline";
+  const status = regStatus(iso);
+  if (status === "soon") return "deadline warn";
+  if (status === "closed") return "deadline closed";
+  return "deadline";
 }
 
-// D31: the warning is text as well as color (WCAG 1.4.1).
-function closesSoonBadge(iso) {
-  return closesSoon(iso) ? `<span class="badge-warn">Closes soon</span>` : "";
+// D31: the state is text as well as color (WCAG 1.4.1).
+function deadlineBadge(iso) {
+  const status = regStatus(iso);
+  if (status === "soon") return `<span class="badge-warn">Closes soon</span>`;
+  if (status === "closed") return `<span class="badge-closed">Registration closed</span>`;
+  return "";
+}
+
+/** Register link, or a disabled Register button once the register-by date has passed. */
+function registerHtml(event) {
+  const href = httpUrl(event.registrationUrl);
+  if (!href) return "";
+  if (regStatus(event.registrationDeadline) === "closed") {
+    return `<button type="button" class="btn btn-register" disabled>Register</button>`;
+  }
+  return `<a class="btn btn-register" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">Register</a>`;
+}
+
+function shareButtonHtml(id) {
+  return `<button type="button" class="btn btn-ghost" data-share-event="${escapeHtml(id)}">Share</button>
+        <span class="share-status" role="status"></span>`;
 }
 
 function linkHtml(url, className, label) {
@@ -159,7 +174,7 @@ function detailBlock(event) {
     ? `<p class="detail-copy">${escapeHtml(event.description)}</p>`
     : "";
   const more = linkHtml(event.moreInfoUrl, "btn btn-ghost", "More info");
-  const register = linkHtml(event.registrationUrl, "btn btn-register", "Register");
+  const register = registerHtml(event);
 
   return `
     <div class="event-detail" id="${escapeHtml(detailPanelId(event.id))}">
@@ -172,7 +187,7 @@ function detailBlock(event) {
         <div class="${deadlineClass(event.registrationDeadline)}">
           <span class="meta-label">Register by</span>
           <div class="meta-value">${formatDate(event.registrationDeadline)}</div>
-          ${closesSoonBadge(event.registrationDeadline)}
+          ${deadlineBadge(event.registrationDeadline)}
         </div>
         <div>
           <span class="meta-label">Cost</span>
@@ -183,6 +198,7 @@ function detailBlock(event) {
       <div class="detail-actions">
         ${more}
         ${register}
+        ${shareButtonHtml(event.id)}
         <button type="button" class="btn btn-ghost detail-dismiss">Close</button>
       </div>
     </div>
@@ -274,14 +290,11 @@ function renderEvents(events) {
   const desktop = usesDesktopDetail(window.innerWidth);
   const rowOpen = currentTreatment() === "row";
 
-  board.innerHTML = events
-    .map((event) => {
+  const rowHtml = (event) => {
       const location = event.location
         ? `<p class="event-location">${escapeHtml(event.location)}</p>`
         : "";
-      const registerBtn = event.registrationUrl
-        ? `<a class="btn btn-register" href="${escapeHtml(event.registrationUrl)}" target="_blank" rel="noopener noreferrer">Register</a>`
-        : "";
+      const registerBtn = registerHtml(event);
       const expanded = rowOpen && event.id === openEventId;
       // The name button is the keyboard path into the detail. A row click is a mouse shortcut.
       const nameAttrs = desktop
@@ -304,7 +317,7 @@ function renderEvents(events) {
           <div class="${deadlineClass(event.registrationDeadline)}">
             <span class="meta-label">Register by</span>
             <div class="meta-value">${formatDate(event.registrationDeadline)}</div>
-            ${closesSoonBadge(event.registrationDeadline)}
+            ${deadlineBadge(event.registrationDeadline)}
           </div>
           <div>
             <span class="meta-label">Cost</span>
@@ -316,7 +329,11 @@ function renderEvents(events) {
           ${expanded ? detailBlock(event) : ""}
         </article>
       `;
-    })
+  };
+
+  // Month headings between rows (the list is already sorted by date).
+  board.innerHTML = groupByMonth(events)
+    .map((group) => `<h2 class="month-heading">${escapeHtml(group.label)}</h2>${group.events.map(rowHtml).join("")}`)
     .join("");
 }
 
@@ -349,13 +366,47 @@ function populateDetail(event) {
   detailEventDate.textContent = formatDate(event.eventDate);
   detailDeadline.textContent = formatDate(event.registrationDeadline);
   detailDeadlineWrap.className = deadlineClass(event.registrationDeadline);
-  detailClosesSoon.hidden = !closesSoon(event.registrationDeadline);
+  const status = regStatus(event.registrationDeadline);
+  detailClosesSoon.hidden = status !== "soon";
+  detailClosed.hidden = status !== "closed";
   detailCost.textContent = event.cost;
   detailDescription.hidden = !event.description;
   detailDescription.textContent = event.description || "";
   setExternalLink(detailMore, event.moreInfoUrl);
   setExternalLink(detailRegister, event.registrationUrl);
-  detailMore.parentElement.hidden = detailMore.hidden && detailRegister.hidden;
+  // Past the register-by date: a disabled Register button in place of the link.
+  detailRegisterClosed.hidden = detailRegister.hidden || status !== "closed";
+  if (status === "closed") detailRegister.hidden = true;
+  detailShare.dataset.shareEvent = event.id;
+  detailShareStatus.textContent = "";
+}
+
+/** The tab names the open event (deep links, Back/Forward and clicks alike). */
+function syncTitle() {
+  const event = openEventId ? findFetchedEvent(openEventId) : null;
+  document.title = documentTitle(event?.name);
+}
+
+/** Share sheet where the browser has one; otherwise copy the link and say so. */
+async function shareEvent(id, statusEl) {
+  const event = findFetchedEvent(id);
+  if (!event) return;
+  const url = eventShareUrl(window.location.origin, window.location.pathname, id);
+  statusEl.textContent = "";
+  if (navigator.share) {
+    try {
+      await navigator.share({ title: event.name, url });
+      return;
+    } catch (err) {
+      if (err?.name === "AbortError") return; // the visitor closed the share sheet
+    }
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    statusEl.textContent = "Link copied.";
+  } catch {
+    statusEl.textContent = `Copy this link: ${url}`;
+  }
 }
 
 function urlEventId() {
@@ -386,6 +437,7 @@ function closeDialogQuietly() {
 }
 
 function syncDetailTreatment() {
+  syncTitle();
   const event = openEventId ? findFetchedEvent(openEventId) : null;
   if (event && currentTreatment() === "dialog") {
     populateDetail(event);
@@ -442,6 +494,7 @@ function closeDetail({ writeHistory = true } = {}) {
   openedViaUrl = false;
   delete detailDialog.dataset.eventId;
   closeDialogQuietly();
+  syncTitle();
   renderEvents(visibleEvents);
   if (writeHistory) {
     const action = historyActionForClose(urlEventId(), history.state);
@@ -718,6 +771,11 @@ board.addEventListener("click", (event) => {
     closeDetail();
     return;
   }
+  const share = target.closest("[data-share-event]");
+  if (share) {
+    shareEvent(share.dataset.shareEvent, share.nextElementSibling);
+    return;
+  }
   const nameBtn = target.closest(".event-name-btn");
   if (nameBtn) {
     openDetail(nameBtn.dataset.eventId);
@@ -732,6 +790,7 @@ board.addEventListener("click", (event) => {
 });
 
 detailClose.addEventListener("click", () => closeDetail());
+detailShare.addEventListener("click", () => shareEvent(detailShare.dataset.shareEvent, detailShareStatus));
 
 // A click on the backdrop lands on the dialog element itself; the sheet covers everything else.
 detailDialog.addEventListener("click", (event) => {
