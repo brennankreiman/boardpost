@@ -151,10 +151,10 @@ describe("long caching for versioned files", () => {
   const PINNED = {
     "img/apple-touch-icon.v1.png": "aaa83dfe8bcf5521c0660548083a5e5ea5088baa289de567c0aee0c6b93e50fa",
     "img/share.v1.png": "2233ceaf63a524d67056afc7be308e479d2fc2fbc923e67471c009568bda17a0",
-    "fonts/dm-sans-italic-latin-ext.v1.woff2": "f01f87dc7f64b876651d8d820286ba9374717eb22195b860f852dd0bdbabf6c3",
-    "fonts/dm-sans-italic-latin.v1.woff2": "a3ea623fec2a53e17b55994dfdf92de634c3e50e08958ebf00f4cdf2e719eccd",
-    "fonts/dm-sans-latin-ext.v1.woff2": "0d0609aee778d21b40bda1d27b7e6b5b3cb1a3e96b90b8831c681aca097c2219",
-    "fonts/dm-sans-latin.v1.woff2": "aa530716b0d351866af7dbfa3eee4120fb36f2d071baff8c234185141865c7ff",
+    "fonts/inter-latin-ext.v1.woff2": "67278d9f80ca49fbd23c1be15a0e541eb8fd4480ef4b48a4594ee48cf181039b",
+    "fonts/inter-latin.v1.woff2": "b7d69bafd0704aab5f420a560e89d7d1d9794670d298c0f9c643313cc15fbe38",
+    "fonts/newsreader-latin-ext.v1.woff2": "3c45563c487fc4c48fe6b6898daadc85fd51cb0bba7901a3f33fe65970d5b9f9",
+    "fonts/newsreader-latin.v1.woff2": "0558fa81c26468bcf374a3dc00c209cb9e07c658ce871ab6005da7a1c9998e3a",
     "fonts/syne-latin-ext.v1.woff2": "79bc839264c4a3c9b988de4acbc0dcf0d9ca4b41e2df523940f81b78e3d6fdb3",
     "fonts/syne-latin.v1.woff2": "cfff412005eed2f0152d1c110c78ac564642b943e64322fbd687083177d6fa70",
   };

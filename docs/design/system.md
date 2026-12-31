@@ -2,7 +2,25 @@
 
 Status: **v0, Phase 0 (P0-FE-1).** This file is the source of truth for tokens and components. Every screen in `docs/design/phase-N/` and every stylesheet in `public/` uses the tokens named here. The theme token contract (PT-ENG-1) builds on this file. Token names are stable: once a name ships, rename it only through a deprecation alias.
 
-## Sources
+## 2027 update: schedule look, step 1 (type and paper)
+
+The PO picked the "schedule look" (studio mockups, 2026-12-31). Step 1 changes only the base tokens. Where the sections below disagree, this section wins.
+
+- **Type.** These replace DM Sans and Google Fonts. All are self-hosted and OFL, under `public/fonts`.
+  - `--font-body`: **Inter** (variable 400–700), for text, UI and **event names** (600).
+  - `--font-serif`: **Newsreader** 500, display optical size. Used for big headings: month headings and dialog titles such as "Add an event".
+  - `--font-display`: **Syne**, now the wordmark only.
+- **Font weight.** A typical first visit (latin subsets) loads Inter 48 KB, Syne 35 KB and Newsreader 24 KB, about 107 KB in total. Before, it was DM Sans 62 KB plus Syne 35 KB, about 97 KB. Latin-ext subsets load only when a page uses those characters.
+- **Paper.** A flat warm off-white, `--color-bg: #faf8f3`, with no gradient and no grain (the `.grain` layer and `--grain-opacity` are removed). The new values:
+  - `--color-text`: `#1c1a16`, 16.4:1
+  - `--color-text-muted`: `#5d584e`, 6.7:1 on paper and 5.9:1 on `--color-bg-alt` `#eeeae1`
+  - `--color-danger`: unchanged, 6.2:1 on paper
+  - borders: warm-ink rgba
+
+  The lime accent `#c8f135` and brand green `#1f2a18` don't change.
+- **Next steps** (separate PRs): the month strip and month headings, then hairline rows with the month timeline and category legend, then "Add this month to my calendar".
+
+
 
 Everything below comes from the CSS that exists today. Nothing is invented without saying so.
 

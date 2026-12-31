@@ -84,7 +84,7 @@
   padding: 0;
   border: 1px solid var(--line);
   border-radius: 18px;
-  background: #f7faf3;
+  background: var(--color-surface-raised);
   color: var(--ink);
   box-shadow: var(--shadow);
   overflow: auto;
@@ -117,10 +117,10 @@
 
 .detail-dialog h2 {
   margin: 0.55rem 0 0;
-  font-family: var(--font-display);
-  font-weight: 700;
-  font-size: 1.7rem;
-  letter-spacing: -0.03em;
+  font-family: var(--font-body);
+  font-weight: var(--weight-semibold);
+  font-size: 1.6rem;
+  letter-spacing: -0.015em;
   line-height: 1.15;
 }
 

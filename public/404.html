@@ -10,26 +10,23 @@
       Served for any unknown path (Workers assets not_found_handling "404-page"),
       at the requested URL. A relative URL here resolves against that path, so
       /foo/bar would load /foo/styles.css. The page is therefore self-contained:
-      CSS is inline, the grain is a data URI, and no relative asset URLs are used.
+      CSS is inline, and no relative asset URLs are used.
       Fonts are the self-hosted /fonts/fonts.css, by absolute URL like index.html.
       Tokens follow docs/design/system.md section 8.
     -->
     <link rel="stylesheet" href="/fonts/fonts.css" />
     <style>
       :root {
-        --color-text: #12160f;
-        --color-text-muted: #4a5842;
-        --color-bg: #e8efe2;
-        --color-bg-glow: #f4ffd4;
-        --color-bg-shade: #c5d8b8;
-        --color-bg-top: #f3f7ee;
-        --color-bg-bottom: #cfdcbc;
+        --color-text: #1c1a16;
+        --color-text-muted: #5d584e;
+        --color-bg: #faf8f3;
         --color-accent: #c8f135;
         --color-accent-hover: #d8ff4f;
         --color-on-accent: #15200c;
         --color-focus: #1f2a18;
         --font-display: "Syne", system-ui, sans-serif;
-        --font-body: "DM Sans", system-ui, sans-serif;
+        --font-body: "Inter", system-ui, sans-serif;
+        --font-serif: "Newsreader", Georgia, serif;
         --text-sm: 0.92rem;
         --text-md: 1rem;
         --text-lg: 1.05rem;
@@ -52,7 +49,6 @@
         --control-height: 2.75rem;
         --button-pad: 0.8rem 1.2rem;
         --radius-pill: 999px;
-        --grain-opacity: 0.35;
         --duration-fast: 0.15s;
         --ease: ease;
         --focus-ring: 2px solid var(--color-focus);
@@ -76,21 +72,7 @@
         font-family: var(--font-body);
         line-height: var(--leading-body);
         color: var(--color-text);
-        background-color: var(--color-bg);
-        background:
-          radial-gradient(1200px 600px at 10% -10%, var(--color-bg-glow) 0%, transparent 55%),
-          radial-gradient(900px 500px at 100% 0%, var(--color-bg-shade) 0%, transparent 50%),
-          linear-gradient(165deg, var(--color-bg-top) 0%, var(--color-bg) 45%, var(--color-bg-bottom) 100%);
-      }
-
-      .grain {
-        pointer-events: none;
-        position: fixed;
-        inset: 0;
-        opacity: var(--grain-opacity);
-        background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.45'/%3E%3C/svg%3E");
-        mix-blend-mode: multiply;
-        z-index: 0;
+        background: var(--color-bg);
       }
 
       .site-header,
@@ -124,8 +106,8 @@
 
       h1 {
         margin: var(--space-lg) 0 0;
-        font-family: var(--font-display);
-        font-weight: var(--weight-bold);
+        font-family: var(--font-serif);
+        font-weight: 500;
         font-size: var(--text-2xl);
         letter-spacing: var(--tracking-heading);
         line-height: var(--leading-snug);
@@ -177,7 +159,6 @@
     </style>
   </head>
   <body>
-    <div class="grain" aria-hidden="true"></div>
 
     <header class="site-header">
       <p class="brand"><a href="/">boardpost</a></p>
