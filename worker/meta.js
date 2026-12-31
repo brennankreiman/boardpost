@@ -14,6 +14,9 @@ import { earliestToday } from "../public/lib/validate-submission.js";
 import { findPublishedEvent, isEventId } from "./events.js";
 
 export const PRODUCTION_HOST = "boardpost.app";
+// Canonical, og:url, JSON-LD and sitemap URLs always name the production site, whatever host
+// served the request (staging, a workers.dev or preview URL): the Host header is never echoed.
+export const SITE_ORIGIN = `https://${PRODUCTION_HOST}`;
 export const SITE_NAME = "boardpost";
 export const SHARE_IMAGE_PATH = "/img/share.v1.png";
 const PAGE_CACHE_CONTROL = "public, max-age=60";
@@ -28,12 +31,17 @@ export function escapeHtml(value) {
   return String(value).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 }
 
-/** One line, collapsed whitespace, cut at a word boundary with an ellipsis. */
-function clip(text, max) {
-  const flat = String(text).replace(/\s+/g, " ").trim();
-  if (flat.length <= max) return flat;
-  const cut = flat.slice(0, max - 1);
-  return `${cut.slice(0, Math.max(cut.lastIndexOf(" "), max / 2)).trimEnd()}…`;
+/**
+ * One line, collapsed whitespace, at most `max` characters (code points, so an emoji is never
+ * split), cut at a word boundary with an ellipsis. Plain text: callers escape after cutting, so
+ * a cut can never leave half an entity.
+ */
+export function clip(text, max) {
+  const chars = Array.from(String(text).replace(/\s+/g, " ").trim());
+  if (chars.length <= max) return chars.join("");
+  const cut = chars.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${cut.slice(0, space >= max / 2 ? space : cut.length).join("").trimEnd()}…`;
 }
 
 /** The page URL for an event on the board (the same link the board's Share button makes). */
@@ -159,7 +167,7 @@ export async function handleBoardPage(request, env) {
   const html = await page.clone().text();
   let rewritten;
   try {
-    rewritten = rewriteBoardPage(html, event, url.origin);
+    rewritten = rewriteBoardPage(html, event, SITE_ORIGIN);
   } catch (err) {
     console.error(JSON.stringify({ message: "share tags: could not rewrite index.html", error: err instanceof Error ? err.message : String(err) }));
     return page;
@@ -177,7 +185,7 @@ export function handleRobots(request) {
   const url = new URL(request.url);
   const body =
     url.hostname === PRODUCTION_HOST
-      ? `User-agent: *\nAllow: /\n\nSitemap: ${url.origin}/sitemap.xml\n`
+      ? `User-agent: *\nAllow: /\n\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`
       : "User-agent: *\nDisallow: /\n";
   return new Response(request.method === "HEAD" ? null : body, {
     headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" },
@@ -186,7 +194,7 @@ export function handleRobots(request) {
 
 /** GET /sitemap.xml: the board, then each upcoming published event, soonest first. */
 export async function handleSitemap(request, env, { now = new Date() } = {}) {
-  const { origin } = new URL(request.url);
+  const origin = SITE_ORIGIN;
   let rows = [];
   if (env.DB) {
     try {
