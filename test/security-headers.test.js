@@ -112,35 +112,26 @@ describe("security headers", () => {
 });
 
 describe("long caching for font files", () => {
-  // Font files are immutable: a changed font ships under a NEW file name (and fonts.css points to
-  // it), because browsers keep /fonts/*.woff2 for a year. If this fails, rename the file.
-  const PINNED = {
-    "dm-sans-italic-latin-ext.woff2": "f01f87dc7f64b876651d8d820286ba9374717eb22195b860f852dd0bdbabf6c3",
-    "dm-sans-italic-latin.woff2": "a3ea623fec2a53e17b55994dfdf92de634c3e50e08958ebf00f4cdf2e719eccd",
-    "dm-sans-latin-ext.woff2": "0d0609aee778d21b40bda1d27b7e6b5b3cb1a3e96b90b8831c681aca097c2219",
-    "dm-sans-latin.woff2": "aa530716b0d351866af7dbfa3eee4120fb36f2d071baff8c234185141865c7ff",
-    "syne-latin-ext.woff2": "79bc839264c4a3c9b988de4acbc0dcf0d9ca4b41e2df523940f81b78e3d6fdb3",
-    "syne-latin.woff2": "cfff412005eed2f0152d1c110c78ac564642b943e64322fbd687083177d6fa70",
-  };
+  // Only versioned font files (name.vN.woff2) are cached for a year as immutable. A versioned
+  // file never changes: a new font is the next version (and fonts.css points to it). Pin the
+  // hash of each versioned file here when it is added.
+  const PINNED = {};
 
-  it("/fonts/*.woff2 is cached for a year as immutable; nothing else is", () => {
+  it("/fonts/*.v*.woff2 is cached for a year as immutable; nothing else is", () => {
     const rules = parseHeadersFile();
     const cached = rules.filter((rule) => rule.headers.has("Cache-Control"));
     assert.deepEqual(cached.map((rule) => [rule.pattern, rule.headers.get("Cache-Control")]), [
-      ["/fonts/*.woff2", "public, max-age=31536000, immutable"],
+      ["/fonts/*.v*.woff2", "public, max-age=31536000, immutable"],
     ]);
   });
 
-  it("no font file changed in place (a new font needs a new file name)", () => {
-    const files = readdirSync(path.join(publicDir, "fonts")).filter((name) => name.endsWith(".woff2"));
-    const actual = Object.fromEntries(
-      files.map((name) => [name, createHash("sha256").update(readFileSync(path.join(publicDir, "fonts", name))).digest("hex")])
-    );
-    for (const [name, hash] of Object.entries(actual)) {
-      if (name in PINNED) assert.equal(hash, PINNED[name], `${name} changed in place: ship it under a new file name`);
+  it("no versioned font file changed in place, and each one is pinned", () => {
+    const versioned = readdirSync(path.join(publicDir, "fonts")).filter((name) => /\.v\d+\.woff2$/.test(name));
+    for (const name of versioned) {
+      const hash = createHash("sha256").update(readFileSync(path.join(publicDir, "fonts", name))).digest("hex");
+      assert.ok(name in PINNED, `pin the SHA-256 of ${name} (${hash}) in this test`);
+      assert.equal(hash, PINNED[name], `${name} changed in place: ship it as the next version`);
     }
-    const unpinned = Object.keys(actual).filter((name) => !(name in PINNED));
-    assert.deepEqual(unpinned, [], "pin the hash of each new font file here");
   });
 });
 

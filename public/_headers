@@ -13,7 +13,8 @@
   ! Content-Security-Policy
   Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data:; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://cloudflareinsights.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'
 
-# Font files never change in place: a changed font ships under a new file name, and
-# test/security-headers.test.js pins each file's SHA-256. So browsers may keep them for a year.
-/fonts/*.woff2
+# Versioned font files (name.vN.woff2) never change: a changed font ships as the next version,
+# and test/security-headers.test.js pins each versioned file's SHA-256. So browsers may keep
+# them for a year. Unversioned names keep the default revalidating cache.
+/fonts/*.v*.woff2
   Cache-Control: public, max-age=31536000, immutable
