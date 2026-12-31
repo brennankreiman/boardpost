@@ -6,8 +6,6 @@ import { handleSubmission, retryGithubIssues } from "./submissions.js";
 
 export default {
   async fetch(request, env) {
-    // With no ASSETS binding (the legacy top-level Worker), routeRequest sends every request to
-    // the submission handler, exactly as before.
     return routeRequest(request, env, {
       submissions: (req, workerEnv) => handleRequest(req, workerEnv),
       events: (req, workerEnv) => handleEvents(req, workerEnv),
