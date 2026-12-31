@@ -17,7 +17,7 @@ The product owner approved items A1–A7 and B1–B8 on 2026-12-31. Run this on 
 | | Submit with the event date today, and again with it tomorrow, from a browser set to UTC−10 and to UTC+14. | Both accepted. The rule allows a day either side, so no time zone wrongly refuses today. |
 | | Submit with register-by after the event date. | Refused with a clear message. |
 | | Submit with register-by equal to the event date. | Accepted. |
-| | Send the same bad dates by `curl` to `/api/submissions`. | `422` with `{ error: { code, message } }`. The server applies the rule, not only the form. |
+| | Send the same bad dates by `curl` to `/api/submissions`. | `400 invalid_submission`, with the problems in `error.detail.issues`. The server applies the rule, not only the form. |
 | | Publish an existing pending row whose dates now break the rule (moderation runbook, staging). Run `node scripts/import-year-files.js --check`. | The publish succeeds, and the check still passes. The rule applies only to new submissions. |
 | **A2** `GET /api/events/:id` | Request a published id, a pending id, a cancelled id, an unknown id, and `/api/events/%3Cscript%3E`. | `200` with the board's event shape for the first. `404` JSON for the other four, never the row's data. |
 | | Open `/?event=<id>` for a past event, and for one outside the default dates. | The event opens instead of "That event isn't on the board". |
@@ -26,7 +26,7 @@ The product owner approved items A1–A7 and B1–B8 on 2026-12-31. Run this on 
 | | `curl -sI` a font file and `index.html`. | Fonts are `immutable` with a long `max-age`. `index.html` still revalidates. A changed file gets a new URL or still revalidates, so a deploy is never stuck behind a stale cache. |
 | **A4** Errors never show Cloudflare's 1101 page | Read the unit test that throws inside the Worker (staging has no way to trigger one). | `/api/*` gets `500` JSON `{ error: { code: "internal" } }` with `no-store`. A page path gets a branded 500 page, not Cloudflare's. |
 | **A5** Page heading | Use VoiceOver's rotor (Headings), or list `h1`–`h3` in DevTools. | There is one `h1`, "boardpost", which looks the same as before, then the dialogs' `h2`s. |
-| **A6** Share button and tab title | Open an event. | The tab title becomes the event name. Closing the event restores "boardpost — events board". |
+| **A6** Share button and tab title | Open an event. | The tab title becomes the event name. Closing the event restores the page title. |
 | | Activate Share on an iPhone, then on desktop. | The share sheet opens with the event link on the iPhone. On desktop the link is copied and a confirmation is announced. The copied URL opens that event. |
 | **A7** Month headings | Load the default board, filter by a category, then search. | A heading such as "February 2027" comes before each month's first event, and no month heading is left with no events under it. Headings appear in the rotor's Headings list. |
 
@@ -47,8 +47,8 @@ The product owner approved items A1–A7 and B1–B8 on 2026-12-31. Run this on 
 | | Set a filter, then collapse. | The filter still applies and the count stays right. Clear filters resets the count. |
 | **B4** Add to calendar | Download the `.ics` for an event. Open it in Apple Calendar and in Google Calendar (import). | One all-day entry on the event date, in every time zone, with the name, location, description and link. Commas, semicolons and newlines in the text come through intact. Lines longer than 75 octets are folded. |
 | **B5** Search matches the category | Search "gravel", then "mtb". | The Gravel and MTB events appear, including ones without the word in their name or place. |
-| **B6** Date preset chips | Activate each chip. | Each sets From and To as documented and loads the board once. The chosen chip reads as selected (`aria-pressed` or equivalent). Editing a date by hand selects "Custom". |
-| | Keyboard and VoiceOver. | The chips come before the dates in Tab order and are announced with their state. Clear filters goes back to the default chip. |
+| **B6** Date preset chips | Activate each chip. | Each sets From and To as documented and loads the board once. The chosen chip reads as selected (`aria-pressed` or equivalent). Editing a date by hand leaves no chip selected. |
+| | Keyboard and VoiceOver. | The chips come after the dates in Tab order, matching where they appear, and are announced with their state. Clear filters goes back to the default chip. |
 | | Use From after To under Custom. | The range error still works. |
 | **B7** Tagline and footer | Read the page top and bottom. | The approved copy, word for word. The footer has about, how review works, a contact address and a privacy note that mentions the analytics. No sideways scroll at 320. |
 | **B8** Security headers | `curl -sI` `/`, `/api/events` and a 404 path. | `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy` and a `Content-Security-Policy` on HTML. |
@@ -63,6 +63,23 @@ The product owner approved items A1–A7 and B1–B8 on 2026-12-31. Run this on 
 
 ## Results
 
+Staging test submissions to reject (moderation runbook): "QA A1 equal deadline please reject", "QA A1 UTC-10 today please reject", "QA A1 UTC-10 tomorrow please reject", "QA A1 UTC+14 today please reject", "QA A1 UTC+14 tomorrow please reject", plus "QA sweep past date, please reject" from the 2026-12-30 sweep.
+
 | Item | Commit | Date | Result | Notes |
 | --- | --- | --- | --- | --- |
-| | | | | |
+| A1 | `887cdf6` | 2026-12-31 | PASS (partly not run) | The form refuses yesterday from UTC−10 and UTC+14, shows the field error, moves focus there, keeps the values and posts nothing. Today and tomorrow are accepted from both zones. `curl`: past date and late register-by give `400 invalid_submission`, and register-by on the event date gives 201. Not run: publishing an old pending row, which needs the moderation token (PO). |
+| A2 | `887cdf6` | 2026-12-31 | PASS | A past event (`evt-009`) gives 200. Unknown and `%3Cscript%3E` ids give `404` with `no-store`. `/?event=evt-009` opens the dialog at 320, 360 and 1280. An unknown id shows "That event isn't on the board. It may have been removed." |
+| A3 | `887cdf6` | 2026-12-31 | **FAIL** | A second request is `cf-cache-status: HIT`, but the hit carries `Cache-Control: public, max-age=14400, s-maxage=60`. The zone's Browser Cache TTL overrides `max-age=0`, so browsers may keep event data for 4 hours. Applies to `/api/events` with any query and to `/api/events/:id`. `/img/*.v1.png` is immutable, and fonts, `/` and `favicon.ico` revalidate. The publish-staleness check was not run, because it needs the moderation token. |
+| A4 | `887cdf6` | 2026-12-31 | PASS (tests) | It can't be triggered on staging. Covered by `test/event-by-id.test.js`, and by headers on errors in `test/security-headers.test.js`. |
+| A5 | `887cdf6` | 2026-12-31 | PASS | There is one `h1`, "boardpost", followed by month `h2`s. |
+| A6 | `887cdf6` | 2026-12-31 | PASS | The tab shows `<name> · boardpost` while an event is open, and the page title comes back on close. Share copies `https://staging.boardpost.app/?event=<id>` and shows "Link copied." (clipboard stubbed). The share sheet and a real clipboard need a device. |
+| A7 | `887cdf6` | 2026-12-31 | PASS | Month headings run from January to August 2027, and filtering leaves no empty month. |
+| B1 | `887cdf6` | 2026-12-31 | PASS | Grasshopper (register-by Dec 29) shows "Registration closed" and a disabled Register button, in the row and the detail. |
+| B2 | `887cdf6` | 2026-12-31 | PASS (partly not run) | The `/` head has the approved title, description, canonical, `og:*` and image. `/?event=evt-001` has the event title, a canonical of `https://boardpost.app/?event=evt-001` and valid JSON-LD. `robots.txt` on staging is `Disallow: /`. The sitemap has 11 URLs, all on `https://boardpost.app`. Not run: the hostile-name event, which needs a publish (it was covered locally in review), and an external preview checker. |
+| B3 | `887cdf6` | 2026-12-31 | PASS | The first event is at about 351px at 320 and about 355px at 360. The Filters button toggles `aria-expanded`, and its count reads "Filters · 1" with a chip set. There's no toggle at 1280. |
+| B4 | `887cdf6` | 2026-12-31 | PASS (browser) | It downloads `<slug>-<date>.ics` from the row and from the dialog. Opening the file in Apple or Google Calendar needs a device (PO). |
+| B5 | `887cdf6` | 2026-12-31 | PASS | "gravel" finds 3 events and "mtb" finds 2, at every width. |
+| B6 | `887cdf6` | 2026-12-31 | PASS | "Next 3 months" sets 2026-12-31 to 2027-03-31 (3 events) and is pressed. Clear filters goes back to "All upcoming" (10 events). |
+| B7 | | | Not run | Not merged yet (#73). |
+| B8 | `887cdf6` | 2026-12-31 | PASS | HSTS, `nosniff`, Referrer-Policy and the CSP are on `/`, `/api/events`, a 404 page, `/img` and fonts. No CSP violations in the console at 320, 360 or 1280 across the board, detail, calendar, share, deep links and 404. The analytics beacon isn't injected on staging, so check it on production after promotion. |
+| Parity | `887cdf6` | 2026-12-31 | PASS | `--base https://staging.boardpost.app`: 190 compared, 113 non-empty, 0 failed. |

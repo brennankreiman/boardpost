@@ -133,7 +133,7 @@ Write down anything that is silent, read twice, read in the wrong order, or leav
 | 5 | Set From to a date after To. | Reading From or To announces it as invalid, with "End date must be on or after the start date." The list doesn't change. Fix the dates. | |
 | 6 | Move to the first event and activate its name. | iPhone, or a narrow window: the name is a button that reads "collapsed", then "expanded" after you activate it. The dates, cost and Register follow it in reading order. Wide Mac window: a dialog opens with the event name as its title. | |
 | 7 | Close the event (the Close button, or Escape on the Mac). | Focus returns to the event's name. | |
-| 8 | Open a shared event link: add `?event=` plus an id to the URL, for example from a copied event link. | The board loads with that event open. With a made-up id: "That event isn't on the board. It may have passed or been removed." | |
+| 8 | Open a shared event link: add `?event=` plus an id to the URL, for example from a copied event link. | The board loads with that event open, in a dialog if it's outside the board's dates (a past event, for example). With a made-up id: "That event isn't on the board. It may have been removed." | |
 | 9 | Activate "Submit an event". | A dialog titled "Add an event". Every field reads its label, and the first five read as required. Activate "Submit for review" with the form empty: the first missing field is announced. | |
 | 10 | Fill in a test event (name "VoiceOver test, please reject") and submit. Then submit the same thing again. | First: "Submitted for review. It will show on the board after it's approved." Second: a duplicate message, read without you moving to it. | |
 | 11 | Close the form. | Focus returns to "Submit an event". | |
