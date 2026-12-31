@@ -332,46 +332,217 @@ main {
 .board {
   display: flex;
   flex-direction: column;
-  gap: 0.65rem;
   animation: rise 0.7s ease 0.16s both;
 }
 
-.event-row {
+/* Schedule rows (step c): hairlines instead of cards. Name and "Category · Place", the month
+   timeline, then the date, register-by and cost, then the link. Phones restack (see 960px). */
+.event-row,
+.month-axis {
   display: grid;
-  grid-template-columns: minmax(0, 1.5fr) repeat(4, minmax(0, 0.85fr)) auto;
-  gap: 1rem;
+  grid-template-columns: minmax(0, 19rem) minmax(8rem, 1fr) minmax(11rem, 15rem) 7rem;
+  gap: var(--space-sm) var(--space-lg);
   align-items: center;
-  padding: 1.1rem 1.2rem;
-  border-radius: var(--radius);
-  background: rgba(255, 255, 255, 0.55);
-  border: 1px solid var(--line);
-  backdrop-filter: blur(8px);
-  transition: transform 0.2s ease, background 0.2s ease, border-color 0.2s ease;
+}
+
+.event-row {
+  padding: var(--space-sm) var(--space-2xs);
+  border-bottom: 1px solid var(--color-border);
+  transition: background var(--duration-fast) var(--ease);
 }
 
 .event-row:hover {
-  transform: translateY(-2px);
-  background: rgba(255, 255, 255, 0.82);
-  border-color: rgba(31, 42, 24, 0.28);
+  background: var(--color-bg-alt);
 }
 
 .event-name {
   margin: 0;
   font-family: var(--font-body);
-  font-size: 1.1rem;
+  font-size: 1.06rem;
   font-weight: var(--weight-semibold);
+  line-height: 1.25;
   letter-spacing: -0.01em;
 }
 
-.event-location {
-  margin: var(--space-3xs) 0 0;
-  color: var(--color-text);
-  font-size: var(--text-sm);
+.event-sub,
+.event-date,
+.event-terms {
+  margin: 0;
+}
+
+.event-sub {
+  margin-top: 0.15rem;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.event-when {
+  text-align: right;
+}
+
+.event-date {
   font-weight: var(--weight-semibold);
 }
 
-.event-main .category-pill {
-  margin-top: var(--space-xs);
+.event-terms {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.event-terms.warn .event-deadline-date {
+  color: var(--color-danger);
+  font-weight: var(--weight-semibold);
+}
+
+.event-terms.closed .event-deadline-date {
+  text-decoration: line-through;
+}
+
+.event-when .badge-warn,
+.event-when .badge-closed {
+  margin-top: var(--space-3xs);
+}
+
+.event-actions {
+  justify-self: end;
+}
+
+/* Row action: an ink text link (lime underlines are only 1.2:1), still a 44px target. */
+.row-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height);
+  padding: 0 var(--space-3xs);
+  border-radius: 4px;
+  color: var(--color-text);
+  font-weight: var(--weight-bold);
+  white-space: nowrap;
+  text-decoration: underline;
+  text-decoration-thickness: 2px;
+  text-underline-offset: 0.2em;
+}
+
+.row-link:hover {
+  text-decoration-thickness: 3px;
+}
+
+.row-link.is-secondary {
+  color: var(--color-text-muted);
+  font-weight: var(--weight-semibold);
+  text-decoration-thickness: 1px;
+}
+
+.row-link:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+/* The month timeline: one cell per day (hairline separators), a block on the event day coloured
+   by category, and a thin ink tick on the register-by day. --days and --at are set inline. */
+.timeline {
+  position: relative;
+  height: 1.75rem;
+  background: repeating-linear-gradient(
+    90deg,
+    transparent 0 calc(100% / var(--days, 31) - 1px),
+    var(--color-border) calc(100% / var(--days, 31) - 1px) calc(100% / var(--days, 31))
+  );
+}
+
+.timeline-day,
+.timeline-deadline {
+  position: absolute;
+  left: calc((var(--at) - 1) * 100% / var(--days, 31));
+}
+
+.timeline-day {
+  top: 0.25rem;
+  bottom: 0.25rem;
+  width: calc(100% / var(--days, 31));
+  min-width: 0.6rem;
+  border-radius: 3px;
+  background: var(--cat, var(--cat-other));
+}
+
+.timeline-deadline {
+  top: 0.1rem;
+  bottom: 0.1rem;
+  width: 2px;
+  margin-left: calc(50% / var(--days, 31) - 1px);
+  background: var(--color-text);
+}
+
+/* Category colours. Every one is at least 3:1 on the paper and on the row hover (WCAG 1.4.11);
+   the category is also written in each row, so colour is never the only signal. */
+:root {
+  --cat-alleycat: #c2571f;
+  --cat-charity: #b8325a;
+  --cat-cycle-messenger: #5b4a9e;
+  --cat-cyclocross: #8a5a2b;
+  --cat-gravel: #a8741a;
+  --cat-mtb: #4f7a3a;
+  --cat-other: #6f6f66;
+  --cat-road: #1f2a18;
+  --cat-track: #2f6f73;
+}
+
+[data-category="alleycat"] { --cat: var(--cat-alleycat); }
+[data-category="charity"] { --cat: var(--cat-charity); }
+[data-category="cycle-messenger"] { --cat: var(--cat-cycle-messenger); }
+[data-category="cyclocross"] { --cat: var(--cat-cyclocross); }
+[data-category="gravel"] { --cat: var(--cat-gravel); }
+[data-category="mtb"] { --cat: var(--cat-mtb); }
+[data-category="road"] { --cat: var(--cat-road); }
+[data-category="track"] { --cat: var(--cat-track); }
+
+.month-axis {
+  padding: var(--space-xs) var(--space-2xs) var(--space-2xs);
+  border-bottom: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: var(--text-2xs);
+}
+
+.month-axis-days {
+  position: relative;
+  height: 1.1em;
+}
+
+.month-axis-days span {
+  position: absolute;
+  left: calc((var(--at) - 0.5) * 100% / var(--days, 31));
+  transform: translateX(-50%);
+  white-space: nowrap;
+}
+
+.timeline-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-lg);
+  margin: var(--space-xs) 0 0;
+  padding: 0;
+  list-style: none;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.timeline-legend li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2xs);
+}
+
+.legend-swatch {
+  width: 1.5rem;
+  height: 0.6rem;
+  border-radius: 2px;
+  background: var(--cat, var(--cat-other));
+}
+
+.legend-tick {
+  width: 2px;
+  height: 1rem;
+  margin: 0 0.3rem;
+  background: var(--color-text);
 }
 
 .meta-label {
@@ -406,7 +577,7 @@ main {
   color: var(--color-danger);
 }
 
-/* Past the register-by date: muted, with a text label, and Register is disabled. */
+/* Past the register-by date: muted and struck, with a text label; the link becomes "Event page". */
 .deadline.closed .meta-value {
   color: var(--color-text-muted);
   text-decoration: line-through;
@@ -522,8 +693,17 @@ button.month-cell:hover {
 }
 
 .month-lede {
-  margin: 0 0 var(--space-2xs);
+  margin: 0;
+  padding-bottom: var(--space-xs);
+  border-bottom: 1px solid var(--color-border);
   color: var(--color-text-muted);
+}
+
+/* Wide screens: the day axis carries the rule under the summary line. */
+@media (min-width: 961px) {
+  .month-lede {
+    border-bottom: 0;
+  }
 }
 
 /* Phones: four months per row, as in the mockup. */
@@ -727,9 +907,12 @@ button.month-cell:hover {
 }
 
 .event-row.is-skeleton:hover {
-  transform: none;
-  background: var(--color-surface);
-  border-color: var(--line);
+  background: none;
+}
+
+.event-row.is-skeleton .skeleton-bar + .skeleton-bar {
+  width: 45%;
+  margin-top: var(--space-2xs);
 }
 
 .skeleton-bar {
@@ -917,17 +1100,42 @@ button.month-cell:hover {
     grid-template-columns: 1fr 1fr;
   }
 
+  /* Name and link on the first line, then the date and terms, then a slimmer timeline. */
   .event-row {
-    grid-template-columns: 1fr 1fr;
-    gap: 0.85rem 1rem;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: var(--space-2xs) var(--space-sm);
   }
 
   .event-row .event-main {
-    grid-column: 1 / -1;
+    grid-column: 1;
+    grid-row: 1;
   }
 
   .event-row .event-actions {
+    grid-column: 2;
+    grid-row: 1;
+    align-self: start;
+    margin-top: -0.6rem;
+  }
+
+  .event-row .event-when {
     grid-column: 1 / -1;
+    grid-row: 2;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0 var(--space-xs);
+    text-align: left;
+  }
+
+  .event-row .timeline {
+    grid-column: 1 / -1;
+    grid-row: 3;
+    height: 1.35rem;
+  }
+
+  .month-axis {
+    display: none;
   }
 }
 
@@ -971,9 +1179,6 @@ button.month-cell:hover {
     grid-column: span 1;
   }
 
-  .event-row {
-    grid-template-columns: 1fr;
-  }
 }
 
 /* Below 360px two date fields side by side are under 156px each (136px at 320px), too narrow for a full
@@ -1012,8 +1217,7 @@ button.month-cell:hover {
     transition: none !important;
   }
 
-  .btn:hover,
-  .event-row:hover {
+  .btn:hover {
     transform: none;
   }
 }

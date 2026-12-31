@@ -111,6 +111,57 @@ export function monthHeadingId(key) {
   return `month-${key}`;
 }
 
+const weekdayFmt = new Intl.DateTimeFormat("en-US", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+const dayYearFmt = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+/** "Sun, Apr 18": the event day on a row (the month heading above it carries the year). */
+export function rowEventDate(iso) {
+  return weekdayFmt.format(new Date(utcDay(iso)));
+}
+
+/** "Apr 1", or "Dec 29, 2026" when the date falls in a different year from `refIso`. */
+export function rowShortDate(iso, refIso) {
+  const date = new Date(utcDay(iso));
+  return String(iso).slice(0, 4) === String(refIso).slice(0, 4) ? dayFmt.format(date) : dayYearFmt.format(date);
+}
+
+/** A CSS-safe key for a category ("Cycle Messenger" -> "cycle-messenger"), for its colour. */
+export function categoryKey(category) {
+  return (
+    String(category ?? "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "other"
+  );
+}
+
+/**
+ * Where an event sits on its month's timeline (rows are grouped by event month): the days in
+ * that month, the event day, and the register-by day if it falls in the same month (else null).
+ */
+export function monthTimeline(event) {
+  const [y, m, d] = event.eventDate.split("-").map(Number);
+  const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const deadline = event.registrationDeadline;
+  const deadlineDay = deadline && deadline.slice(0, 7) === event.eventDate.slice(0, 7) ? Number(deadline.slice(8, 10)) : null;
+  return { days, eventDay: d, deadlineDay };
+}
+
+/** The categories in a list, A to Z, for the timeline legend. */
+export function legendCategories(events) {
+  return [...new Set(events.map((event) => event.category).filter(Boolean))].sort((a, b) => a.localeCompare(b));
+}
+
 /** The link to share for an event: this page with only `?event=<id>`. */
 export function eventShareUrl(origin, pathname, id) {
   return `${origin}${pathname}?${new URLSearchParams({ event: id })}`;

@@ -1,17 +1,23 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { CATEGORIES } from "../public/lib/categories.js";
 import {
   SITE_TITLE,
+  categoryKey,
   documentTitle,
   eventShareUrl,
   groupByMonth,
+  legendCategories,
   monthHeadingId,
   monthLabel,
   monthStrip,
   monthSummary,
+  monthTimeline,
   registerLink,
   registrationStatus,
+  rowEventDate,
+  rowShortDate,
 } from "../public/event-display.js";
 
 describe("registrationStatus", () => {
@@ -170,5 +176,67 @@ describe("registerLink", () => {
     assert.match(detail, /const registerAction = registerLink\(status\);/);
     assert.match(detail, /detailRegister\.className = registerAction\.className;/);
     assert.match(detail, /detailRegister\.textContent = registerAction\.label;/);
+  });
+});
+
+describe("schedule rows", () => {
+  it("writes the event day with its weekday, and the year only when it differs", () => {
+    assert.equal(rowEventDate("2027-04-18"), "Sun, Apr 18");
+    assert.equal(rowShortDate("2027-04-01", "2027-04-18"), "Apr 1");
+    assert.equal(rowShortDate("2026-12-29", "2027-01-31"), "Dec 29, 2026");
+  });
+
+  it("gives each category a CSS-safe colour key, with a fallback", () => {
+    assert.equal(categoryKey("Cycle Messenger"), "cycle-messenger");
+    assert.equal(categoryKey("MTB"), "mtb");
+    assert.equal(categoryKey(""), "other");
+    assert.equal(categoryKey(undefined), "other");
+    assert.equal(categoryKey('"><script>'), "script");
+  });
+
+  it("places the event day, and the register-by tick only when it is in the same month", () => {
+    assert.deepEqual(monthTimeline({ eventDate: "2027-04-18", registrationDeadline: "2027-04-01" }), {
+      days: 30,
+      eventDay: 18,
+      deadlineDay: 1,
+    });
+    assert.deepEqual(monthTimeline({ eventDate: "2027-05-02", registrationDeadline: "2027-04-20" }), {
+      days: 31,
+      eventDay: 2,
+      deadlineDay: null,
+    });
+    assert.equal(monthTimeline({ eventDate: "2027-02-13", registrationDeadline: "2027-02-13" }).days, 28);
+    assert.equal(monthTimeline({ eventDate: "2028-02-10" }).days, 29);
+    assert.equal(monthTimeline({ eventDate: "2028-02-10" }).deadlineDay, null);
+  });
+
+  it("lists the legend's categories once each, A to Z", () => {
+    const events = [{ category: "Road" }, { category: "Gravel" }, { category: "Road" }, { category: "Alleycat" }];
+    assert.deepEqual(legendCategories(events), ["Alleycat", "Gravel", "Road"]);
+  });
+
+  it("has a colour for every category, each at least 3:1 on the paper and the row hover", () => {
+    const css = readFileSync(new URL("../public/styles.css", import.meta.url), "utf8");
+    const hex = (name) => css.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, "i"))?.[1];
+    const lum = (h) => {
+      const [r, g, b] = [1, 3, 5].map((i) => {
+        const c = parseInt(h.slice(i, i + 2), 16) / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const ratio = (a, b) => {
+      const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+      return (hi + 0.05) / (lo + 0.05);
+    };
+    const backgrounds = [hex("color-bg"), hex("color-bg-alt")];
+    for (const category of CATEGORIES) {
+      const colour = hex(`cat-${categoryKey(category)}`);
+      assert.ok(colour, `no colour for ${category}`);
+      if (categoryKey(category) !== "other") {
+        assert.ok(css.includes(`[data-category="${categoryKey(category)}"]`), `no colour rule for ${category}`);
+      }
+      for (const bg of backgrounds) assert.ok(ratio(colour, bg) >= 3, `${category} ${colour} on ${bg}`);
+    }
   });
 });
