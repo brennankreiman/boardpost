@@ -14,7 +14,7 @@
 
 import { findNearDuplicates, normalizeName, normalizeUrl } from "../public/lib/duplicates.js";
 import { readLimitedBody } from "./body.js";
-import { submissionIssues, submissionRecord, submissionTarget } from "../public/lib/validate-submission.js";
+import { earliestToday, submissionDateIssues, submissionIssues, submissionRecord, submissionTarget } from "../public/lib/validate-submission.js";
 
 export const MAX_BODY_BYTES = 8000;
 /** Rows younger than this are left to the request that is still creating their issue. */
@@ -36,7 +36,7 @@ const RECORD_ISSUE_SQL = "UPDATE events SET github_issue_number = ? WHERE id = ?
  * @param {{ DB?: D1Database, ALLOWED_ORIGINS?: string, GITHUB_TOKEN?: string, GITHUB_OWNER?: string, GITHUB_REPO?: string }} env
  * @param {{ githubFetch?: typeof fetch, newId?: () => string }} [options]
  */
-export async function handleSubmission(request, env, { githubFetch = fetch, newId = eventId } = {}) {
+export async function handleSubmission(request, env, { githubFetch = fetch, newId = eventId, now = new Date() } = {}) {
   const origin = request.headers.get("Origin");
   const allowed = String(env?.ALLOWED_ORIGINS ?? "")
     .split(",")
@@ -79,7 +79,9 @@ export async function handleSubmission(request, env, { githubFetch = fetch, newI
     return errorResponse(400, "invalid_json", "Submission must be JSON.", cors);
   }
 
-  const issues = submissionIssues(body);
+  // The date rules apply to new submissions only (never at publish or import), against the
+  // earliest "today" on Earth so a same-day event is accepted from any time zone.
+  const issues = [...submissionIssues(body), ...submissionDateIssues(body, { today: earliestToday(now) })];
   if (issues.length) {
     return errorResponse(400, "invalid_submission", issues[0], cors, {}, { issues });
   }

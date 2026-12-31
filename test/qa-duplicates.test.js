@@ -8,6 +8,10 @@ import { findNearDuplicates } from "../public/lib/duplicates.js";
 import { createD1, hasSqlite } from "./fakes/d1.js";
 import { insertEvent } from "./fakes/events.js";
 import { DATE, DUPLICATE_CASES } from "./fixtures/near-matches.js";
+import { useFixedClock } from "./helpers/clock.js";
+
+// New submissions may not be dated in the past; pin "today" so the fixtures never expire.
+useFixedClock();
 
 const skip = !hasSqlite && "node:sqlite is not available";
 const ORIGIN = "https://board.example";

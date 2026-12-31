@@ -65,6 +65,42 @@ export function submissionIssues(body) {
   return issues;
 }
 
+// The westernmost time zone is UTC-12, so the date there is the earliest "today" anywhere.
+const EARLIEST_ZONE_OFFSET_MS = 12 * 60 * 60 * 1000;
+
+/**
+ * The earliest calendar date that is "today" somewhere on Earth (UTC-12), as YYYY-MM-DD. The
+ * Worker checks new submissions against it, so a same-day event is never refused for any
+ * visitor, whatever their time zone (Hawaii is UTC-10). The browser passes its own local today.
+ */
+export function earliestToday(now = new Date()) {
+  return new Date(now.getTime() - EARLIEST_ZONE_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+/**
+ * Date rules for NEW submissions only: the event must not be over, and registration must close
+ * on or before the event. Not part of submissionIssues on purpose: publish re-runs that
+ * (worker/moderation), and a pending event whose date has since passed, or an imported or
+ * existing row, must stay publishable. Dates that are missing or malformed are left to
+ * submissionIssues, so each problem is reported once.
+ *
+ * @param {object} body the submission
+ * @param {{ today: string }} options today as YYYY-MM-DD: earliestToday() in the Worker, the
+ *   visitor's local date in the form
+ */
+export function submissionDateIssues(body, { today }) {
+  const eventDate = typeof body?.eventDate === "string" ? body.eventDate.trim() : "";
+  const deadline = typeof body?.registrationDeadline === "string" ? body.registrationDeadline.trim() : "";
+  const issues = [];
+  if (isISODate(eventDate) && eventDate < today) {
+    issues.push("eventDate must be today or later");
+  }
+  if (isISODate(eventDate) && isISODate(deadline) && deadline > eventDate) {
+    issues.push("registrationDeadline must be on or before eventDate");
+  }
+  return issues;
+}
+
 /** Trimmed event fields from a valid submission, omitting empty optional values. */
 export function submissionRecord(body) {
   const record = {

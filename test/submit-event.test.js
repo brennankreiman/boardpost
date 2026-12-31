@@ -4,6 +4,10 @@ import worker, { handleRequest } from "../worker/index.js";
 import { retryGithubIssues, RETRY_BATCH } from "../worker/submissions.js";
 import { normalizeName, normalizeUrl } from "../public/lib/duplicates.js";
 import { createD1, hasSqlite } from "./fakes/d1.js";
+import { useFixedClock } from "./helpers/clock.js";
+
+// New submissions may not be dated in the past; pin "today" so the fixtures never expire.
+useFixedClock();
 
 const baseEnv = {
   GITHUB_TOKEN: "test-token",
@@ -351,8 +355,8 @@ describe("POST /api/submissions into D1", { skip: !hasSqlite && "node:sqlite is 
     const make = (body) => request(body);
     const created = await worker.fetch(make(submission), env);
     assert.equal(created.status, 201);
-    const [imported] = db.sqlite.prepare("SELECT name, event_date FROM events WHERE source = 'seed' LIMIT 1").all();
-    const dup = await worker.fetch(make({ ...submission, name: imported.name, eventDate: imported.event_date, registrationUrl: "" }), env);
+    const [imported] = db.sqlite.prepare("SELECT name, event_date FROM events WHERE source = 'seed' AND event_date >= '2027-01-01' ORDER BY event_date LIMIT 1").all();
+    const dup = await worker.fetch(make({ ...submission, name: imported.name, eventDate: imported.event_date, registrationDeadline: imported.event_date, registrationUrl: "" }), env);
     assert.equal(dup.status, 409);
   });
 });

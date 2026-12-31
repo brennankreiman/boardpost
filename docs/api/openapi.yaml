@@ -157,8 +157,12 @@ paths:
         1. Checks the method (405 `method_not_allowed`), the origin against `ALLOWED_ORIGINS`
            (403 `origin_not_allowed`), the body size (413 `too_large`, over 8000 bytes), and that
            the body is JSON (400 `invalid_json`).
-        2. Validates with `submissionIssues` (400 `invalid_submission`; `message` is the first
-           problem and `detail.issues` lists every problem).
+        2. Validates with `submissionIssues`, then the new-submission date rules
+           `submissionDateIssues` (400 `invalid_submission`; `message` is the first problem and
+           `detail.issues` lists every problem, date problems last): `eventDate` must not be
+           before the earliest "today" on Earth (UTC-12, so a same-day event is accepted from any
+           time zone), and `registrationDeadline` must be on or before `eventDate`. These two
+           rules apply to new submissions only, not at publish.
         3. Rejects an exact duplicate of a **pending or published** event on the same board and
            date (409 `duplicate`; same NFKC name key, or same registration URL key;
            `detail.match` is `name` or `url`). The partial unique indexes turn a lost race into
