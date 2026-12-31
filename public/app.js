@@ -12,6 +12,7 @@ import {
   monthHeadingId,
   monthStrip,
   monthSummary,
+  registerLink,
   registrationStatus,
 } from "./event-display.js";
 import {
@@ -76,7 +77,6 @@ const detailCost = document.getElementById("detail-cost");
 const detailDescription = document.getElementById("detail-description");
 const detailMore = document.getElementById("detail-more");
 const detailRegister = document.getElementById("detail-register");
-const detailRegisterClosed = document.getElementById("detail-register-closed");
 const detailClosed = document.getElementById("detail-closed");
 const detailShare = document.getElementById("detail-share");
 const detailCalendar = document.getElementById("detail-calendar");
@@ -168,14 +168,12 @@ function deadlineBadge(iso) {
   return "";
 }
 
-/** Register link, or a disabled Register button once the register-by date has passed. */
+/** Register link; once the register-by date has passed, an "Event page" link to the same URL. */
 function registerHtml(event) {
   const href = httpUrl(event.registrationUrl);
   if (!href) return "";
-  if (regStatus(event.registrationDeadline) === "closed") {
-    return `<button type="button" class="btn btn-register" disabled>Register</button>`;
-  }
-  return `<a class="btn btn-register" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">Register</a>`;
+  const { label, className } = registerLink(regStatus(event.registrationDeadline));
+  return `<a class="${className}" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
 }
 
 function shareButtonHtml(id) {
@@ -444,9 +442,10 @@ function populateDetail(event) {
   detailDescription.textContent = event.description || "";
   setExternalLink(detailMore, event.moreInfoUrl);
   setExternalLink(detailRegister, event.registrationUrl);
-  // Past the register-by date: a disabled Register button in place of the link.
-  detailRegisterClosed.hidden = detailRegister.hidden || status !== "closed";
-  if (status === "closed") detailRegister.hidden = true;
+  // Past the register-by date the link stays, as "Event page" in a secondary style.
+  const registerAction = registerLink(status);
+  detailRegister.className = registerAction.className;
+  detailRegister.textContent = registerAction.label;
   detailShare.dataset.shareEvent = event.id;
   detailShareStatus.textContent = "";
   detailCalendar.dataset.calendarEvent = event.id;

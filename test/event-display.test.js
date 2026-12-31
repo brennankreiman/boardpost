@@ -1,5 +1,6 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import {
   SITE_TITLE,
   documentTitle,
@@ -9,6 +10,7 @@ import {
   monthLabel,
   monthStrip,
   monthSummary,
+  registerLink,
   registrationStatus,
 } from "../public/event-display.js";
 
@@ -131,5 +133,42 @@ describe("monthSummary", () => {
 
   it("says so when every deadline has passed", () => {
     assert.equal(monthSummary([{ registrationDeadline: "2026-12-29" }], today), "1 event. Registration has closed.");
+  });
+});
+
+describe("registerLink", () => {
+  it("is the Register button while registration is open or closing soon", () => {
+    for (const status of ["open", "soon"]) {
+      assert.deepEqual(registerLink(status), { label: "Register", className: "btn btn-register" });
+    }
+  });
+
+  it("becomes a secondary Event page link once registration has closed", () => {
+    assert.deepEqual(registerLink("closed"), { label: "Event page", className: "btn btn-ghost btn-event-page" });
+  });
+
+  it("is never a disabled button in the row, the inline detail or the dialog", () => {
+    const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+    const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+    assert.doesNotMatch(app, /btn-register"? disabled|disabled>Register/);
+    assert.doesNotMatch(html, /detail-register-closed/);
+    assert.match(html, /<a class="btn btn-register" id="detail-register" target="_blank" rel="noopener noreferrer"/);
+  });
+
+  it("is wired to the event's status in the row, the inline detail and the dialog", () => {
+    const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+    const body = (name) => {
+      const start = app.indexOf(`function ${name}(`);
+      assert.ok(start >= 0, `${name} not found`);
+      return app.slice(start, app.indexOf("\n}\n", start));
+    };
+    // Rows and the inline detail both render through registerHtml.
+    assert.match(body("registerHtml"), /registerLink\(regStatus\(event\.registrationDeadline\)\)/);
+    assert.match(body("registerHtml"), /class="\$\{className\}"[^`]*>\$\{label\}<\/a>/);
+    // The dialog is reused, so each open must reset both the label and the class.
+    const detail = body("populateDetail");
+    assert.match(detail, /const registerAction = registerLink\(status\);/);
+    assert.match(detail, /detailRegister\.className = registerAction\.className;/);
+    assert.match(detail, /detailRegister\.textContent = registerAction\.label;/);
   });
 });

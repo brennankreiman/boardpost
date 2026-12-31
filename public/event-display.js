@@ -27,6 +27,17 @@ export function registrationStatus(deadline, today, soonDays = CLOSES_SOON_DAYS)
   return "open";
 }
 
+/**
+ * The outbound link for an event's signup URL. Once registration has closed it stays a real link,
+ * but says "Event page" in a secondary style, so it doesn't promise signup.
+ * @param {"open"|"soon"|"closed"} status from registrationStatus
+ */
+export function registerLink(status) {
+  return status === "closed"
+    ? { label: "Event page", className: "btn btn-ghost btn-event-page" }
+    : { label: "Register", className: "btn btn-register" };
+}
+
 const monthFmt = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
 
 /** "February 2027" for an ISO date. */

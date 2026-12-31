@@ -424,16 +424,6 @@ main {
   text-transform: uppercase;
 }
 
-/* Greyed out; .btn:disabled adds the reduced opacity and not-allowed cursor. */
-.btn-register:disabled {
-  background: var(--color-bg-alt);
-  color: var(--color-text-muted);
-}
-
-.btn-register:disabled:hover {
-  background: var(--color-bg-alt);
-}
-
 /* Month strip (schedule look): big serif month names with counts, a heavy rule underneath.
    Cells wrap onto more rows instead of scrolling sideways; phones get four per row. */
 .month-strip ul {
@@ -669,6 +659,11 @@ button.month-cell:hover {
 
 .btn-register:hover {
   background: #2c3b22;
+}
+
+/* Registration closed: still a link to the event's page, as a secondary (outlined) action. */
+.btn-event-page {
+  white-space: nowrap;
 }
 
 /* Inline text action ("add an event"). Still a 44px target (D32). */
