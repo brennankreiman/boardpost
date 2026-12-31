@@ -777,6 +777,12 @@ main {
   .date-range {
     grid-template-columns: 1fr;
   }
+
+  /* Cancel and "Submit for review" don't fit side by side, and the label wrapped. Stack them
+     full width, in DOM order, so each label stays on one line. */
+  .form-actions {
+    flex-direction: column;
+  }
 }
 
 /* D33: no entrance animation, hover lift, or transitions for people who ask for less motion. */
