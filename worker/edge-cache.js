@@ -10,6 +10,28 @@
  * domains); without it (tests, other runtimes) the handler simply runs every time.
  */
 
+// Set on the stored copy only; never sent to clients.
+export const ORIGINAL_CACHE_CONTROL = "X-Boardpost-Cache-Control";
+
+/**
+ * A cache hit as a fresh response with the handler's Cache-Control. The zone's Browser Cache TTL
+ * rewrites max-age on what comes out of the cache (seen on staging: max-age=14400 on a HIT), which
+ * would let browsers keep a cancelled event for hours. So the browser always gets what the
+ * handler said (max-age=0 for /api/events), on hits exactly as on misses.
+ */
+function servedFromCache(hit) {
+  const response = new Response(hit.body, hit);
+  const original = response.headers.get(ORIGINAL_CACHE_CONTROL);
+  response.headers.delete(ORIGINAL_CACHE_CONTROL);
+  if (original) {
+    response.headers.set("Cache-Control", original);
+  } else if (response.headers.has("Cache-Control")) {
+    // Stored before this header existed: never let a rewritten browser max-age through.
+    response.headers.set("Cache-Control", response.headers.get("Cache-Control").replace(/(^|[\s,])max-age=\d+/, "$1max-age=0"));
+  }
+  return response;
+}
+
 /** The cache key: same origin and path, query parameters sorted, no fragment. */
 export function cacheKey(url) {
   const key = new URL(url);
@@ -35,11 +57,15 @@ export async function edgeCached(request, ctx, handler, { cache = globalThis.cac
   } catch (err) {
     console.error(JSON.stringify({ message: "edge cache read failed", error: err instanceof Error ? err.message : String(err) }));
   }
-  if (hit) return hit;
+  if (hit) return servedFromCache(hit);
 
   const response = await handler();
-  if (response.status === 200 && /\bs-maxage=\d+/.test(response.headers.get("Cache-Control") ?? "")) {
-    const store = cache.put(key, response.clone()).catch((err) => {
+  const cacheControl = response.headers.get("Cache-Control") ?? "";
+  if (response.status === 200 && /\bs-maxage=\d+/.test(cacheControl)) {
+    // The stored copy remembers the handler's own Cache-Control, so a hit can be sent with it.
+    const stored = new Response(response.clone().body, response);
+    stored.headers.set(ORIGINAL_CACHE_CONTROL, cacheControl);
+    const store = cache.put(key, stored).catch((err) => {
       console.error(JSON.stringify({ message: "edge cache write failed", error: err instanceof Error ? err.message : String(err) }));
     });
     if (ctx?.waitUntil) ctx.waitUntil(store);

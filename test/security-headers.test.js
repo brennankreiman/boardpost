@@ -211,6 +211,76 @@ describe("edge cache for GET /api/events", () => {
     assert.equal(reads, 1);
   });
 
+  it("a hit carries the handler's Cache-Control even when the zone rewrites max-age (Browser Cache TTL)", async () => {
+    // Like staging: what comes out of the cache has max-age rewritten to the zone's 4 h.
+    const store = new Map();
+    const rewriting = {
+      async match(request) {
+        const hit = store.get(request.url);
+        if (!hit) return undefined;
+        const out = new Response(hit.body, { status: hit.status, headers: hit.headers });
+        out.headers.set("Cache-Control", "public, max-age=14400, s-maxage=60");
+        out.headers.set("CF-Cache-Status", "HIT");
+        return out;
+      },
+      async put(request, response) {
+        store.set(request.url, { body: await response.text(), status: response.status, headers: new Headers(response.headers) });
+      },
+    };
+    const handler = async () => fresh("{}");
+    const waits = [];
+    const ctx = { waitUntil: (p) => waits.push(p) };
+    const miss = await edgeCached(new Request(`${host}/api/events/evt-a1b2c3d4`), ctx, handler, { cache: rewriting });
+    await Promise.all(waits);
+    const hit = await edgeCached(new Request(`${host}/api/events/evt-a1b2c3d4`), ctx, handler, { cache: rewriting });
+    assert.equal(hit.headers.get("CF-Cache-Status"), "HIT", "served from the cache");
+    assert.equal(hit.headers.get("Cache-Control"), miss.headers.get("Cache-Control"));
+    assert.equal(hit.headers.get("Cache-Control"), "public, max-age=0, s-maxage=60");
+    assert.equal(hit.headers.get("X-Boardpost-Cache-Control"), null, "the stored copy's note never reaches clients");
+    assert.equal(miss.headers.get("X-Boardpost-Cache-Control"), null);
+    assert.equal(await hit.text(), "{}");
+  });
+
+  it("through the Worker, a hit keeps the handler's Cache-Control and gets the security headers", async (t) => {
+    const store = new Map();
+    const zone = {
+      async match(request) {
+        const hit = store.get(request.url);
+        if (!hit) return undefined;
+        const out = new Response(hit.body, { headers: hit.headers });
+        out.headers.set("Cache-Control", "public, max-age=14400, s-maxage=60");
+        return out;
+      },
+      async put(request, response) {
+        store.set(request.url, { body: await response.text(), headers: new Headers(response.headers) });
+      },
+    };
+    const previous = Object.getOwnPropertyDescriptor(globalThis, "caches");
+    Object.defineProperty(globalThis, "caches", { value: { default: zone }, configurable: true });
+    t.after(() => (previous ? Object.defineProperty(globalThis, "caches", previous) : delete globalThis.caches));
+    const DB = { prepare: () => ({ bind: () => ({ all: async () => ({ results: [] }) }) }) };
+    const waits = [];
+    const ctx = { waitUntil: (p) => waits.push(p) };
+    const first = await worker.fetch(new Request(`${host}/api/events?from=2027-01-01`), { DB, ASSETS: {} }, ctx);
+    await Promise.all(waits);
+    const second = await worker.fetch(new Request(`${host}/api/events?from=2027-01-01`), { DB: { prepare: () => assert.fail("served from the cache") }, ASSETS: {} }, ctx);
+    for (const res of [first, second]) {
+      assert.equal(res.headers.get("Cache-Control"), "public, max-age=0, s-maxage=60");
+      for (const [name, value] of Object.entries(SECURITY_HEADERS)) assert.equal(res.headers.get(name), value, name);
+    }
+  });
+
+  it("a hit stored without the note (before this change) still never gives browsers a long max-age", async () => {
+    const legacy = {
+      async match() {
+        return new Response("{}", { headers: { "Cache-Control": "public, max-age=14400, s-maxage=60" } });
+      },
+      async put() {},
+    };
+    const hit = await edgeCached(new Request(`${host}/api/events`), { waitUntil() {} }, async () => fresh(), { cache: legacy });
+    assert.equal(hit.headers.get("Cache-Control"), "public, max-age=0, s-maxage=60");
+  });
+
   it("never stores errors, no-store responses, or non-GET requests, and runs without a cache", async () => {
     const cache = memoryCache();
     const ctx = { waitUntil() {} };
