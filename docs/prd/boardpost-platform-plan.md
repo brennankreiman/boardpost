@@ -22,7 +22,7 @@ boardpost is a cycling events board. Today it runs only on free hosting:
 
 ### Project history (how we got here)
 
-- **Started in Cursor.** boardpost was first built with Cursor agents, which is why the branches are named `cursor/*` and the rules live in `.cursor/rules/`. The default branch is still `cursor/cycling-events-board-mvp`. Keep the existing names; do not rename branches or move the rules.
+- **Started in Cursor.** boardpost was first built with Cursor agents, which is why the branches are named `cursor/*` and the rules live in `.cursor/rules/`. On 2026-12-30 the default branch was renamed from `cursor/cycling-events-board-mvp` to `main`. Keep the other branch names, and do not move the rules.
 - **GitHub-issue submissions.** We then added the submission form. The Cloudflare Worker `boardpost-submissions` validates the form and opens a GitHub issue labeled `submission`. Approved JSON is merged into the year files.
 - **Separate review-agent repo: `boardpost-agents`.** It is a separate private repo. It is not part of the public site. It holds two Agent SDK bots that run on Cursor hosting:
   - `boardpost-review` triages `submission` issues, auto-closes spam, and labels the rest `agent-reviewed`.
@@ -134,7 +134,7 @@ Questions and answers are logged in `docs/prd/stripe-questions.md`. Never resolv
 
 **Branching:**
 - One branch per task: `phase-N/<task-id>-<slug>`.
-- PRs target the default branch `cursor/cycling-events-board-mvp`.
+- PRs target the default branch `main`.
 - Staging auto-deploys on merge. Production deploys by manual promote.
 
 ### 1.6 Themes & Growth mini team (starts after Phase 2 closes)
