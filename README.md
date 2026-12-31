@@ -56,7 +56,7 @@ Local submissions land in the local D1. One that should also open a real GitHub 
 
 ## Deploys
 
-[`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) applies D1 migrations and then deploys. Staging deploys on every push to `cursor/cycling-events-board-mvp`. Production deploys only when a commit from that branch is promoted by hand. [`.github/workflows/test.yml`](.github/workflows/test.yml) runs `npm test` on pull requests.
+[`.github/workflows/deploy.yml`](.github/workflows/deploy.yml) applies D1 migrations and then deploys. Staging deploys on every push to `main`. Production deploys only when a commit from that branch is promoted by hand. [`.github/workflows/test.yml`](.github/workflows/test.yml) runs `npm test` on pull requests.
 
 ## Stack
 

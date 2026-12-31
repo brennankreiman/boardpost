@@ -12,11 +12,11 @@ name: Deploy Worker
 on:
   push:
     branches:
-      - cursor/cycling-events-board-mvp
+      - main
   workflow_dispatch:
     inputs:
       sha:
-        description: Full commit SHA on cursor/cycling-events-board-mvp to promote to production
+        description: Full commit SHA on main to promote to production
         required: true
         type: string
 
@@ -43,7 +43,7 @@ jobs:
             echo "sha must be a full 40-character commit SHA" >&2
             exit 1
           fi
-          git merge-base --is-ancestor "$SHA" origin/cursor/cycling-events-board-mvp
+          git merge-base --is-ancestor "$SHA" origin/main
 
       - name: Setup Node
         uses: actions/setup-node@v4

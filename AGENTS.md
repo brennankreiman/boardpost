@@ -144,7 +144,7 @@ Agents never run `scripts/restore-from-r2.js` with `--remote`. Only the product 
 
 ## What is live
 
-- Repo: `brennankreiman/boardpost`, public, default branch `cursor/cycling-events-board-mvp`.
+- Repo: `brennankreiman/boardpost`, public, default branch `main`.
 - Production: `https://boardpost.app`, Worker `boardpost-production` (`env.production`), deployed by manual promote of a default-branch commit.
 - Staging: `https://staging.boardpost.app`, Worker `boardpost-staging` (`env.staging`), deployed on every push to the default branch. It has no `GITHUB_TOKEN` and empty `GITHUB_OWNER`/`GITHUB_REPO`, so submissions land in staging D1 only and never open issues.
 - Each env has its own D1 database. CI applies `migrations/` before each deploy.

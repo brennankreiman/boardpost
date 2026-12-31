@@ -8,7 +8,7 @@ Everything below comes from the CSS that exists today. Nothing is invented witho
 
 | File | Where it lives | What it adds |
 |---|---|---|
-| `public/styles.css` | Default branch `cursor/cycling-events-board-mvp`. Identical on `filter-ui-submit-defaults`, `local-events`, and `event-detail`. | Root variables, header, filters, board rows, buttons, pill, empty/error, submit dialog |
+| `public/styles.css` | Default branch `main`. Identical on `filter-ui-submit-defaults`, `local-events`, and `event-detail`. | Root variables, header, filters, board rows, buttons, pill, empty/error, submit dialog |
 | `public/detail.css` | **Pending merge via P0-ORC-1 PRs.** `origin/cursor/filter-ui-submit-defaults` (also `event-detail`, `monthly-themes`). Markup: that branch's `public/index.html` (`#detail-dialog`) and `public/app.js`. Viewport switch: `usesDesktopDetail()` in `public/lib/event-detail.js`. | Textarea, expanded row (mobile), event detail dialog (desktop) |
 | `public/local.css` | **Pending merge via P0-ORC-1 PRs.** `origin/cursor/local-events`. Markup: `public/local.html`, `public/local.js`. | Local board: header action wrap, event name button, place line, a second version of the detail dialog and textarea |
 | `public/themes/*.css` | **Pending merge via P0-ORC-1 PRs.** `origin/cursor/filter-ui-submit-defaults`, `monthly-themes` | 16 themes, scoped by `[data-theme]`. They use **no** custom properties. See "Themes" below. |
