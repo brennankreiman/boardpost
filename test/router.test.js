@@ -74,7 +74,6 @@ describe("routeRequest", () => {
     assert.equal(await root.text(), "asset");
     assert.deepEqual(env.ASSETS.calls, ["/"]);
   });
-
 });
 
 describe("worker default export", () => {
@@ -99,6 +98,4 @@ describe("worker default export", () => {
     assert.equal(res.headers.get("Access-Control-Allow-Origin"), "https://board.example");
     assert.deepEqual(env.ASSETS.calls, []);
   });
-
-
 });

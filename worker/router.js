@@ -29,7 +29,7 @@ export async function routeRequest(request, env, handlers) {
     return handlers.submissions(request, env);
   }
 
-  if (pathname === "/api/events" && handlers.events) {
+  if ((pathname === "/api/events" || pathname.startsWith("/api/events/")) && handlers.events) {
     return handlers.events(request, env);
   }
 

@@ -1,3 +1,4 @@
+import { internalErrorResponse } from "./errors.js";
 import { handleEvents } from "./events.js";
 import { handleModeration } from "./moderation/index.js";
 import { routeRequest } from "./router.js";
@@ -6,11 +7,16 @@ import { handleSubmission, retryGithubIssues } from "./submissions.js";
 
 export default {
   async fetch(request, env) {
-    return routeRequest(request, env, {
-      submissions: (req, workerEnv) => handleRequest(req, workerEnv),
-      events: (req, workerEnv) => handleEvents(req, workerEnv),
-      moderation: (req, workerEnv) => handleModeration(req, workerEnv),
-    });
+    try {
+      return await routeRequest(request, env, {
+        submissions: (req, workerEnv) => handleRequest(req, workerEnv),
+        events: (req, workerEnv) => handleEvents(req, workerEnv),
+        moderation: (req, workerEnv) => handleModeration(req, workerEnv),
+      });
+    } catch (err) {
+      // Never Cloudflare's 1101 page: JSON 500 on /api, the site's error page elsewhere.
+      return internalErrorResponse(request, err);
+    }
   },
 
   // Nightly cron (wrangler.jsonc triggers): reopen review issues GitHub refused at submit time,

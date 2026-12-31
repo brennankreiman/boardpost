@@ -37,6 +37,7 @@ Do not reintroduce or reverse these unless the task says to. Each one marked *Pl
 1. `public/index.html` loads `public/app.js` as a module.
 2. `app.js` calls `GET api/events?board=events&from=&to=` for the From/To range (`public/board-data.js` builds the query). With no dates it sends the visitor's local today as `from`, because the API defaults to UTC today.
 3. `worker/router.js` sends `/api/events` to `worker/events.js`, which reads `published` rows from D1, sorted by date, name, id, capped at 1000 (`truncated`), cached 60 s.
+   `GET /api/events/:id` returns one published event in the same shape (`{ event }`, 404 otherwise), for `?event=` deep links outside the fetched range. Any uncaught Worker error is a JSON 500 `internal` on `/api`, or a small 500 page elsewhere (`worker/errors.js`), never Cloudflare's 1101 page.
 4. `filterEvents` in `public/lib/filter-events.js` runs in the browser on that response for Search and Category (exact match, except `All`). Changing them never fetches.
 5. Loading, empty, error, and refresh states follow `docs/design/phase-1/board-states.md`. There is no fallback to the year files.
 6. A Register link renders only when `registrationUrl` is set.
