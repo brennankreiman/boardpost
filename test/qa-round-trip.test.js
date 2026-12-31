@@ -12,6 +12,10 @@ import { normalizeName, normalizeUrl } from "../public/lib/duplicates.js";
 import { createD1, hasSqlite } from "./fakes/d1.js";
 import { readFileSync, readdirSync } from "node:fs";
 import { exportToR2 } from "../worker/nightly.js";
+import { useFixedClock } from "./helpers/clock.js";
+
+// New submissions may not be dated in the past; pin "today" so the fixtures never expire.
+useFixedClock();
 
 /** Minimal in-memory R2 bucket: put, list (prefix, one page), delete, plus a text() reader. */
 function memoryBucket() {
