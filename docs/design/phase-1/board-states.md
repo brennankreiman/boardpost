@@ -162,10 +162,10 @@ Triggered by a network failure, `5xx`, timeout, or a body that isn't JSON.
 
 ### 3.7 Deep link to an event that isn't loaded
 
-The board opens the detail from `?event=<id>`. If that id is not in the response (past event, outside the range, unpublished, or removed), on load or on Back/Forward:
+The board opens the detail from `?event=<id>`. If that id is not in the response (a past event, or outside the range), on load or on Back/Forward, the board asks `GET /api/events/:id` for it. If the event is published, it opens in the detail dialog at every width (its row isn't on the board). Only if the API answers 404 (unpublished, removed, or unknown), or the lookup fails:
 
 - Don't open the dialog or expand anything.
-- Show a `.board-notice` in `#status-notice` (`role="status"`, not `alert`): "That event isn't on the board. It may have passed or been removed." with a **Dismiss** button. Dismiss moves focus to the result count.
+- Show a `.board-notice` in `#status-notice` (`role="status"`, not `alert`): "That event isn't on the board. It may have been removed." (404), or "Couldn't load that event. Try the link again in a moment." (the lookup failed), with a **Dismiss** button. Dismiss moves focus to the result count.
 - Remove `event` from the URL with `history.replaceState` and `searchWithEventId(search, null)` from `public/lib/event-detail.js`.
 
 ---
@@ -188,7 +188,8 @@ Sentence case. No exclamation marks. Don't blame the user. "Board" means whichev
 | ERROR, timeout | Could not load events. | The board is taking too long to load. Try again in a moment. | **Try again** |
 | REFRESH_ERROR | `N` events (unchanged) | Couldn't update for these dates. Showing results for `<from> – <to>`. | **Try again** |
 | From > To | (unchanged) | Field error under To: End date must be on or after the start date. | — |
-| Deep link not found | (unchanged) | That event isn't on the board. It may have passed or been removed. | **Dismiss** |
+| Deep link not found (404) | (unchanged) | That event isn't on the board. It may have been removed. | **Dismiss** |
+| Deep link lookup failed | (unchanged) | Couldn't load that event. Try the link again in a moment. | **Dismiss** |
 | Truncated (A5) | `N` events | Showing the first 1,000 events. Narrow the dates to see the rest. | — |
 
 Retired copy: "Something went wrong loading the board." It doesn't say what to do next. Also retired: "Try clearing filters, or add an event." (replaced by the EMPTY_FILTERED panel).

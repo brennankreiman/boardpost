@@ -14,9 +14,11 @@ import {
   emptyKind,
   errorCopy,
   errorKind,
+  eventUrl,
   eventsQuery,
   filtersSet,
   queryRange,
+  readEventResponse,
   readEventsResponse,
   resultCountText,
 } from "./board-data.js";
@@ -77,7 +79,12 @@ let dataRange = null;
 let truncated = false;
 let loadError = null;
 let refreshFailed = false;
-let deepLinkMissing = false;
+// Deep-link notice (section 3.7): "missing" (404) or "error" (the lookup failed), else null.
+let deepLinkNotice = null;
+// Events fetched one by one for a deep link outside the board's range (past events included).
+const linkedEvents = new Map();
+let lookupTicket = 0;
+let lookupPendingId = null;
 let defaultRange = { from: "", to: "" };
 let requestTicket = 0;
 let activeRequest = null;
@@ -121,7 +128,7 @@ function loadCategories() {
 }
 
 function findFetchedEvent(id) {
-  return fetchedEvents.find((event) => event.id === id) ?? null;
+  return fetchedEvents.find((event) => event.id === id) ?? linkedEvents.get(id) ?? null;
 }
 
 function regStatus(iso) {
@@ -473,11 +480,48 @@ function syncDetailTreatment() {
 /** Drop an open detail that can't be shown: unknown id, or a row the visitor filtered away. */
 function reconcileDetail() {
   if (!openEventId || currentTreatment() !== "none") return;
-  // A deep link to an event that isn't in the response (section 3.7).
-  if (openedViaUrl && !findFetchedEvent(openEventId)) deepLinkMissing = true;
+  // A deep link to an event that isn't in the response: look it up on its own (section 3.7).
+  if (openedViaUrl && !findFetchedEvent(openEventId)) {
+    lookUpLinkedEvent(openEventId);
+    return;
+  }
   openEventId = null;
   openedViaUrl = false;
   writeEventUrl(null, urlEventId() ? "replace" : "none");
+}
+
+/**
+ * GET /api/events/:id for a deep link the board's range doesn't cover, such as a past event.
+ * Found: it opens in the dialog at every width. 404 or a failure: the notice, and the URL
+ * drops `event`.
+ */
+async function lookUpLinkedEvent(id) {
+  if (lookupPendingId === id) return; // already asking for it
+  lookupPendingId = id;
+  const ticket = ++lookupTicket;
+  let event = null;
+  let failed = false;
+  try {
+    const res = await fetch(eventUrl(id), { headers: { Accept: "application/json" } });
+    const body = await res.json().catch(() => null);
+    event = readEventResponse(res.status, body);
+  } catch (err) {
+    console.error(err);
+    failed = true;
+  }
+  if (ticket === lookupTicket) lookupPendingId = null;
+  // Superseded by another lookup, or the visitor has moved on.
+  if (ticket !== lookupTicket || openEventId !== id) return;
+  if (event) {
+    linkedEvents.set(id, event);
+    syncDetailTreatment();
+    return;
+  }
+  deepLinkNotice = failed ? "error" : "missing";
+  openEventId = null;
+  openedViaUrl = false;
+  writeEventUrl(null, urlEventId() ? "replace" : "none");
+  renderNotices();
 }
 
 /** Focus the event's name button, or the result count when that row isn't on the board. */
@@ -540,8 +584,9 @@ function renderNotices() {
           <button type="button" class="btn btn-ghost btn-compact" data-retry>Try again</button></p>`
       : "";
   const status = [];
-  if (deepLinkMissing) {
-    status.push(`<p class="board-notice"><span>${COPY.deepLinkMissing}</span>
+  if (deepLinkNotice) {
+    const text = deepLinkNotice === "error" ? COPY.deepLinkError : COPY.deepLinkMissing;
+    status.push(`<p class="board-notice"><span>${text}</span>
       <button type="button" class="btn btn-ghost btn-compact" data-dismiss-notice>Dismiss</button></p>`);
   }
   if (truncated && dataRange) status.push(`<p class="board-notice"><span>${COPY.truncated}</span></p>`);
@@ -719,7 +764,7 @@ function onNoticeClick(event) {
     return;
   }
   if (target?.closest("[data-dismiss-notice]")) {
-    deepLinkMissing = false;
+    deepLinkNotice = null;
     renderNotices();
     resultCount.focus();
   }
@@ -850,9 +895,9 @@ window.addEventListener("popstate", () => {
   }
   if (dataRange && !findFetchedEvent(id)) {
     closeDetail({ writeHistory: false });
-    deepLinkMissing = true;
-    writeEventUrl(null, "replace");
-    renderNotices();
+    openEventId = id;
+    openedViaUrl = true;
+    lookUpLinkedEvent(id);
     return;
   }
   openDetail(id, { viaUrl: true, writeHistory: false });
