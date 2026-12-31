@@ -693,10 +693,34 @@ button.month-cell:hover {
 }
 
 .month-lede {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--space-sm);
   margin: 0;
   padding-bottom: var(--space-xs);
   border-bottom: 1px solid var(--color-border);
   color: var(--color-text-muted);
+}
+
+/* "Add April to my calendar": an ink text link on the right of the summary line (it wraps under
+   it on narrow screens). Ink, not lime: a lime underline is only 1.2:1 on the paper. */
+.month-calendar {
+  margin-left: auto;
+  padding: 0 var(--space-3xs);
+  color: var(--color-text);
+  font-weight: var(--weight-semibold);
+  text-decoration-thickness: 1px;
+}
+
+.month-calendar:hover {
+  text-decoration-thickness: 2px;
+}
+
+@media (max-width: 640px) {
+  .month-calendar {
+    margin-left: calc(-1 * var(--space-3xs));
+  }
 }
 
 /* Wide screens: the day axis carries the rule under the summary line. */

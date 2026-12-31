@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { escapeText, eventIcs, foldLine, icsFileName } from "../public/calendar.js";
+import { readFileSync } from "node:fs";
+import { escapeText, eventIcs, foldLine, icsFileName, monthIcs, monthIcsFileName } from "../public/calendar.js";
 
 const event = {
   id: "evt-18b91e01",
@@ -86,5 +87,50 @@ describe("icsFileName", () => {
     );
     assert.equal(icsFileName({ name: "Café Crème", eventDate: "2027-01-01" }), "cafe-creme-2027-01-01.ics");
     assert.equal(icsFileName({ name: "!!!", eventDate: "2027-01-01" }), "event-2027-01-01.ics");
+  });
+});
+
+describe("monthIcs", () => {
+  const second = {
+    id: "evt-001",
+    name: "Sea Otter Classic, Gran Fondo",
+    eventDate: "2027-02-28",
+    registrationDeadline: "2027-02-01",
+    cost: "$95",
+    registrationUrl: "https://example.com/otter",
+  };
+  const urlFor = (e) => `https://boardpost.app/?event=${e.id}`;
+
+  it("is one VCALENDAR with one all-day VEVENT per event, each with its own UID and link", () => {
+    const ics = monthIcs([event, second], { urlFor, now });
+    const lines = unfold(ics).split("\r\n");
+    assert.equal(lines.filter((l) => l === "BEGIN:VCALENDAR").length, 1);
+    assert.equal(lines.filter((l) => l === "END:VCALENDAR").length, 1);
+    assert.equal(lines.filter((l) => l === "BEGIN:VEVENT").length, 2);
+    assert.deepEqual(lines.filter((l) => l.startsWith("UID:")), ["UID:evt-18b91e01@boardpost.app", "UID:evt-001@boardpost.app"]);
+    assert.deepEqual(lines.filter((l) => l.startsWith("URL:")), [`URL:${url}`, "URL:https://boardpost.app/?event=evt-001"]);
+    assert.ok(lines.includes("DTSTART;VALUE=DATE:20270228"));
+    assert.ok(lines.includes("DTEND;VALUE=DATE:20270301"));
+    assert.ok(lines.includes("SUMMARY:Sea Otter Classic\\, Gran Fondo"));
+    assert.ok(!/[^\r]\n/.test(ics), "every newline is CRLF");
+    for (const line of ics.split("\r\n")) assert.ok(new TextEncoder().encode(line).length <= 75);
+  });
+
+  it("writes each event exactly as the single-event file does", () => {
+    const single = (e) => eventIcs(e, { url: urlFor(e), now });
+    const vevent = (ics) => ics.slice(ics.indexOf("BEGIN:VEVENT"), ics.indexOf("END:VCALENDAR"));
+    assert.equal(vevent(monthIcs([event, second], { urlFor, now })), vevent(single(event)) + vevent(single(second)));
+  });
+
+  it("names the file after the month", () => {
+    assert.equal(monthIcsFileName("2027-04"), "boardpost-2027-04.ics");
+    assert.equal(monthIcsFileName("../x"), "boardpost-events.ics");
+  });
+
+  it("downloads the month's events as the board shows them (filters applied)", () => {
+    const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+    assert.match(app, /visibleEvents\.filter\(\(event\) => event\.eventDate\.slice\(0, 7\) === key\)/);
+    assert.match(app, /monthIcs\(events, \{ urlFor: \(event\) => boardEventUrl\(event\.id\), now: new Date\(\) \}\)/);
+    assert.match(app, /data-calendar-month="\$\{escapeHtml\(group\.key\)\}">Add \$\{escapeHtml\(month\)\} to my calendar</);
   });
 });

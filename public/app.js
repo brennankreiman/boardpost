@@ -4,7 +4,7 @@ import { eventIdFromSearch, searchWithEventId, usesDesktopDetail } from "./lib/e
 import { SUBMISSION_URL, submissionErrorMessage } from "./submission-endpoint.js";
 import { submissionDateIssues } from "./lib/validate-submission.js";
 import { dateFieldErrors, responseIssues } from "./form-errors.js";
-import { eventIcs, icsFileName } from "./calendar.js";
+import { eventIcs, icsFileName, monthIcs, monthIcsFileName } from "./calendar.js";
 import {
   categoryKey,
   documentTitle,
@@ -406,7 +406,7 @@ function renderEvents(events) {
       .map(
         (group) => `
           <h2 class="month-heading" id="${monthHeadingId(group.key)}" tabindex="-1">${escapeHtml(group.label)}</h2>
-          <p class="month-lede">${escapeHtml(monthSummary(group.events, today))}</p>
+          <p class="month-lede"><span>${escapeHtml(monthSummary(group.events, today))}</span>${monthCalendarButtonHtml(group)}</p>
           ${monthAxisHtml(group)}
           ${group.events.map(rowHtml).join("")}`
       )
@@ -426,6 +426,12 @@ function placeTimelines(root) {
 // The month the strip shows as selected: none until the visitor picks one, then their last jump
 // (cleared if a filter leaves that month empty).
 let selectedMonth = null;
+
+/** The month's "add to my calendar" action; it names the month, so each one is distinct. */
+function monthCalendarButtonHtml(group) {
+  const month = group.label.split(" ")[0];
+  return `<button type="button" class="text-btn month-calendar" data-calendar-month="${escapeHtml(group.key)}">Add ${escapeHtml(month)} to my calendar</button>`;
+}
 
 function stripFragment(html) {
   return document.createRange().createContextualFragment(html);
@@ -495,20 +501,35 @@ function populateDetail(event) {
   detailCalendar.dataset.calendarEvent = event.id;
 }
 
-/** Download an all-day .ics for the event (B4). Calendars on phones open it directly. */
-function downloadCalendar(id) {
-  const event = findFetchedEvent(id);
-  if (!event) return;
-  const url = eventShareUrl(window.location.origin, window.location.pathname, id);
-  const blob = new Blob([eventIcs(event, { url, now: new Date() })], { type: "text/calendar;charset=utf-8" });
+/** Download .ics text as a file. Calendars on phones open it directly. */
+function downloadIcs(text, fileName) {
+  const blob = new Blob([text], { type: "text/calendar;charset=utf-8" });
   const href = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = href;
-  link.download = icsFileName(event);
+  link.download = fileName;
   document.body.append(link);
   link.click();
   link.remove();
   setTimeout(() => URL.revokeObjectURL(href), 1000);
+}
+
+function boardEventUrl(id) {
+  return eventShareUrl(window.location.origin, window.location.pathname, id);
+}
+
+/** Download an all-day .ics for the event (B4). */
+function downloadCalendar(id) {
+  const event = findFetchedEvent(id);
+  if (!event) return;
+  downloadIcs(eventIcs(event, { url: boardEventUrl(id), now: new Date() }), icsFileName(event));
+}
+
+/** "Add this month to my calendar": one .ics with the month's events as the board shows them. */
+function downloadMonthCalendar(key) {
+  const events = visibleEvents.filter((event) => event.eventDate.slice(0, 7) === key);
+  if (!events.length) return;
+  downloadIcs(monthIcs(events, { urlFor: (event) => boardEventUrl(event.id), now: new Date() }), monthIcsFileName(key));
 }
 
 /** The tab names the open event (deep links, Back/Forward and clicks alike). */
@@ -992,6 +1013,11 @@ board.addEventListener("click", (event) => {
   if (!target) return;
   if (target.closest("[data-open-event-form]")) {
     openEventForm();
+    return;
+  }
+  const monthCalendar = target.closest("[data-calendar-month]");
+  if (monthCalendar) {
+    downloadMonthCalendar(monthCalendar.dataset.calendarMonth);
     return;
   }
   const monthCell = target.closest(".month-cell[data-month]");
