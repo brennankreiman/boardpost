@@ -13,6 +13,7 @@ import {
   legendCategories,
   monthHeadingId,
   monthStrip,
+  monthStripHtml,
   monthSummary,
   monthTimeline,
   registerLink,
@@ -399,7 +400,7 @@ function renderEvents(events) {
   // Month strip, then a serif heading and a one-line summary per month (the list is sorted).
   const today = todayISODate();
   board.innerHTML =
-    monthStripHtml(events) +
+    stripHtml(events) +
     legendHtml(events) +
     groupByMonth(events)
       .map(
@@ -422,25 +423,18 @@ function placeTimelines(root) {
   for (const el of root.querySelectorAll("[data-at]")) el.style.setProperty("--at", el.dataset.at);
 }
 
-// The month the strip shows as selected; it follows the visitor's last jump.
+// The month the strip shows as selected: none until the visitor picks one, then their last jump
+// (cleared if a filter leaves that month empty).
 let selectedMonth = null;
 
-/** Strip of months with counts. Each month with events jumps to its heading; empty ones don't. */
-function monthStripHtml(events) {
+function stripFragment(html) {
+  return document.createRange().createContextualFragment(html);
+}
+
+function stripHtml(events) {
   const cells = monthStrip(events);
-  if (cells.length < 2) return "";
-  if (!cells.some((cell) => cell.key === selectedMonth && cell.count)) {
-    selectedMonth = cells.find((cell) => cell.count)?.key ?? null;
-  }
-  const items = cells
-    .map((cell) => {
-      const count = cell.count ? `${cell.count} ${cell.count === 1 ? "event" : "events"}` : "none yet";
-      const inner = `<span class="month-cell-year">${cell.year}</span><span class="month-cell-name">${cell.short}</span><span class="month-cell-count">${count}</span>`;
-      if (!cell.count) return `<li><span class="month-cell is-empty">${inner}</span></li>`;
-      return `<li><button type="button" class="month-cell" data-month="${cell.key}" aria-label="${escapeHtml(`${cell.label}, ${count}`)}" aria-current="${cell.key === selectedMonth}">${inner}</button></li>`;
-    })
-    .join("");
-  return `<nav class="month-strip" aria-label="Jump to a month"><ul>${items}</ul></nav>`;
+  if (!cells.some((cell) => cell.key === selectedMonth && cell.count)) selectedMonth = null;
+  return monthStripHtml(cells, selectedMonth);
 }
 
 /** Scroll to a month's heading and move focus there, so keyboard and screen-reader users land too. */
@@ -448,9 +442,8 @@ function jumpToMonth(key) {
   const heading = document.getElementById(monthHeadingId(key));
   if (!heading) return;
   selectedMonth = key;
-  for (const cell of board.querySelectorAll(".month-cell[data-month]")) {
-    cell.setAttribute("aria-current", String(cell.dataset.month === key));
-  }
+  // Redraw the strip from the same markup function, so aria-current moves to the picked month.
+  board.querySelector(".month-strip")?.replaceWith(stripFragment(stripHtml(visibleEvents)));
   const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   heading.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" });
   heading.focus({ preventScroll: true });

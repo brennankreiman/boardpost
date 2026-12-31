@@ -12,6 +12,7 @@ import {
   monthHeadingId,
   monthLabel,
   monthStrip,
+  monthStripHtml,
   monthSummary,
   monthTimeline,
   registerLink,
@@ -123,22 +124,73 @@ describe("monthStrip", () => {
 
 describe("monthSummary", () => {
   const today = "2026-12-31";
+  const ev = (registrationDeadline, eventDate = "2027-04-25") => ({ eventDate, registrationDeadline });
 
   it("counts the month and names the next register-by date that hasn't passed", () => {
-    const events = [
-      { registrationDeadline: "2027-04-10" },
-      { registrationDeadline: "2027-04-01" },
-      { registrationDeadline: "2026-12-29" },
-    ];
+    const events = [ev("2027-04-10"), ev("2027-04-01"), ev("2026-12-29")];
     assert.equal(monthSummary(events, today), "3 events. Next to close: Apr 1.");
   });
 
-  it("counts today's deadline as still open", () => {
-    assert.equal(monthSummary([{ registrationDeadline: today }], today), "1 event. Next to close: Dec 31.");
+  it("counts today's deadline as still open, and gives the year when it differs from the month's", () => {
+    assert.equal(monthSummary([ev(today, "2027-08-28")], today), "1 event. Next to close: Dec 31, 2026.");
+    assert.equal(monthSummary([ev(today, "2026-12-31")], today), "1 event. Next to close: Dec 31.");
   });
 
   it("says so when every deadline has passed", () => {
-    assert.equal(monthSummary([{ registrationDeadline: "2026-12-29" }], today), "1 event. Registration has closed.");
+    assert.equal(monthSummary([ev("2026-12-29")], today), "1 event. Registration has closed.");
+  });
+});
+
+describe("monthStripHtml", () => {
+  const ev = (eventDate) => ({ eventDate, registrationDeadline: eventDate });
+  const cells = monthStrip([ev("2027-01-31"), ev("2027-03-22"), ev("2027-03-29")]);
+  const buttons = (html) => [...html.matchAll(/<button [^>]*data-month="([^"]+)"[^>]*>/g)];
+
+  it("is hidden with fewer than two months", () => {
+    assert.equal(monthStripHtml([]), "");
+    assert.equal(monthStripHtml(monthStrip([ev("2027-04-18"), ev("2027-04-25")])), "");
+  });
+
+  it("makes months with events buttons and empty months plain text", () => {
+    const html = monthStripHtml(cells);
+    assert.match(html, /^<nav class="month-strip" aria-label="Jump to a month"><ul>/);
+    assert.deepEqual(buttons(html).map((m) => m[1]), ["2027-01", "2027-03"]);
+    assert.match(html, /<span class="month-cell is-empty">[^]*?Feb[^]*?none yet/);
+    assert.doesNotMatch(html, /data-month="2027-02"/);
+    assert.match(html, /aria-label="March 2027, 2 events"/);
+    assert.match(html, /aria-label="January 2027, 1 event"/);
+  });
+
+  it("marks no month current until one is picked, then only the picked one", () => {
+    assert.doesNotMatch(monthStripHtml(cells), /aria-current/);
+    const picked = monthStripHtml(cells, "2027-03");
+    assert.deepEqual(
+      buttons(picked).filter((m) => m[0].includes('aria-current="true"')).map((m) => m[1]),
+      ["2027-03"]
+    );
+    assert.equal(picked.match(/aria-current/g).length, 1);
+    const moved = monthStripHtml(cells, "2027-01");
+    assert.deepEqual(
+      buttons(moved).filter((m) => m[0].includes('aria-current="true"')).map((m) => m[1]),
+      ["2027-01"]
+    );
+  });
+
+  it("never marks an empty month current", () => {
+    assert.doesNotMatch(monthStripHtml(cells, "2027-02"), /aria-current/);
+  });
+});
+
+describe("month strip wiring in app.js", () => {
+  const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+
+  it("renders through monthStripHtml, and a jump redraws it with the picked month", () => {
+    assert.match(app, /let selectedMonth = null;/);
+    assert.match(app, /return monthStripHtml\(cells, selectedMonth\);/);
+    const jump = app.slice(app.indexOf("function jumpToMonth("), app.indexOf("\n}\n", app.indexOf("function jumpToMonth(")));
+    assert.match(jump, /selectedMonth = key;/);
+    assert.match(jump, /replaceWith\(stripFragment\(stripHtml\(visibleEvents\)\)\)/);
+    assert.match(jump, /heading\.focus\(/);
   });
 });
 
@@ -169,8 +221,12 @@ describe("registerLink", () => {
       return app.slice(start, app.indexOf("\n}\n", start));
     };
     // Rows and the inline detail both render through registerHtml.
-    assert.match(body("registerHtml"), /registerLink\(regStatus\(event\.registrationDeadline\)\)/);
-    assert.match(body("registerHtml"), /class="\$\{className\}"[^`]*>\$\{label\}<\/a>/);
+    const register = body("registerHtml");
+    assert.match(register, /const status = regStatus\(event\.registrationDeadline\);/);
+    assert.match(register, /registerLink\(status\)/);
+    // Rows use a text link, secondary once closed; the detail uses registerLink's button class.
+    assert.match(register, /row \? `row-link\$\{status === "closed" \? " is-secondary" : ""\}` : className/);
+    assert.match(register, /class="\$\{cls\}"[^`]*>\$\{label\}<\/a>/);
     // The dialog is reused, so each open must reset both the label and the class.
     const detail = body("populateDetail");
     assert.match(detail, /const registerAction = registerLink\(status\);/);

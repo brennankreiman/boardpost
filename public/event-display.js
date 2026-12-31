@@ -93,8 +93,28 @@ export function monthStrip(events, max = MONTH_STRIP_MAX) {
 }
 
 /**
+ * The month strip's markup. Hidden (empty string) with fewer than two months. Months with events
+ * are buttons that jump to their heading; empty months are plain text. Only the `selected` month
+ * carries aria-current, and none does until the visitor picks one.
+ */
+export function monthStripHtml(cells, selected = null) {
+  if (cells.length < 2) return "";
+  const items = cells
+    .map((cell) => {
+      const count = cell.count ? `${cell.count} ${cell.count === 1 ? "event" : "events"}` : "none yet";
+      const inner = `<span class="month-cell-year">${cell.year}</span><span class="month-cell-name">${cell.short}</span><span class="month-cell-count">${count}</span>`;
+      if (!cell.count) return `<li><span class="month-cell is-empty">${inner}</span></li>`;
+      const current = cell.key === selected ? ` aria-current="true"` : "";
+      return `<li><button type="button" class="month-cell" data-month="${cell.key}" aria-label="${cell.label}, ${count}"${current}>${inner}</button></li>`;
+    })
+    .join("");
+  return `<nav class="month-strip" aria-label="Jump to a month"><ul>${items}</ul></nav>`;
+}
+
+/**
  * The line under a month heading: "2 events. Next to close: Apr 1." The next deadline is the
- * earliest register-by date that hasn't passed (today, local, still counts).
+ * earliest register-by date that hasn't passed (today, local, still counts). It gets its year
+ * when that differs from the month's ("Next to close: Dec 31, 2026." under August 2027).
  */
 export function monthSummary(events, today) {
   const count = `${events.length} ${events.length === 1 ? "event" : "events"}.`;
@@ -102,7 +122,7 @@ export function monthSummary(events, today) {
     .map((event) => event.registrationDeadline)
     .filter((deadline) => deadline && deadline >= today)
     .sort();
-  if (open.length) return `${count} Next to close: ${dayFmt.format(new Date(utcDay(open[0])))}.`;
+  if (open.length) return `${count} Next to close: ${rowShortDate(open[0], events[0].eventDate)}.`;
   return `${count} Registration has closed.`;
 }
 
