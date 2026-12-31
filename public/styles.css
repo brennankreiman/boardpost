@@ -678,6 +678,15 @@ main {
   grid-column: 1 / -1;
 }
 
+/* A form field plus its error line, as one grid cell. The error stays outside the label so it
+   isn't read as part of the field's name; aria-describedby links it instead. */
+.field-cell {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2xs);
+  min-width: 0;
+}
+
 .field input[aria-invalid="true"] {
   border-color: var(--color-danger);
 }

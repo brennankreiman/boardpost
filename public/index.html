@@ -77,14 +77,20 @@
             <span>Event name</span>
             <input name="name" required maxlength="120" placeholder="e.g. Spring Classic" />
           </label>
-          <label class="field">
-            <span>Event date</span>
-            <input name="eventDate" type="date" required />
-          </label>
-          <label class="field">
-            <span>Register by</span>
-            <input name="registrationDeadline" type="date" required />
-          </label>
+          <div class="field-cell">
+            <label class="field">
+              <span>Event date</span>
+              <input name="eventDate" type="date" required aria-describedby="error-eventDate" />
+            </label>
+            <p class="field-error" id="error-eventDate" hidden></p>
+          </div>
+          <div class="field-cell">
+            <label class="field">
+              <span>Register by</span>
+              <input name="registrationDeadline" type="date" required aria-describedby="error-registrationDeadline" />
+            </label>
+            <p class="field-error" id="error-registrationDeadline" hidden></p>
+          </div>
           <label class="field">
             <span>Cost</span>
             <input name="cost" required maxlength="40" placeholder="$75 or Free" />
