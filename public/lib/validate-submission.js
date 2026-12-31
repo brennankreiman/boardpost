@@ -78,6 +78,16 @@ export function earliestToday(now = new Date()) {
 }
 
 /**
+ * The date-rule messages. They are visitor copy (the form shows the server's `message` as is)
+ * and the form maps them to fields by these exact values, so import them rather than repeating
+ * the text.
+ */
+export const DATE_ISSUES = Object.freeze({
+  eventDatePast: "The event date can't be in the past.",
+  deadlineAfterEvent: "Register by must be on or before the event date.",
+});
+
+/**
  * Date rules for NEW submissions only: the event must not be over, and registration must close
  * on or before the event. Not part of submissionIssues on purpose: publish re-runs that
  * (worker/moderation), and a pending event whose date has since passed, or an imported or
@@ -93,10 +103,10 @@ export function submissionDateIssues(body, { today }) {
   const deadline = typeof body?.registrationDeadline === "string" ? body.registrationDeadline.trim() : "";
   const issues = [];
   if (isISODate(eventDate) && eventDate < today) {
-    issues.push("eventDate must be today or later");
+    issues.push(DATE_ISSUES.eventDatePast);
   }
   if (isISODate(eventDate) && isISODate(deadline) && deadline > eventDate) {
-    issues.push("registrationDeadline must be on or before eventDate");
+    issues.push(DATE_ISSUES.deadlineAfterEvent);
   }
   return issues;
 }
