@@ -63,7 +63,10 @@ describe("security headers", () => {
       for (const tag of html.match(/<script\b[^>]*>/g) ?? []) assert.match(tag, /\bsrc=/, `${file}: inline <script>`);
       assert.doesNotMatch(html, /\son[a-z]+\s*=/i, `${file}: inline event handler`);
       assert.doesNotMatch(html, /\sstyle\s*=/i, `${file}: style attribute`);
-      for (const url of html.match(/(?:src|href)="https?:\/\/[^"]+"/g) ?? []) assert.fail(`${file}: loads ${url}`);
+      // Absolute URLs only for our own site (the canonical link); nothing loads from elsewhere.
+      for (const url of html.match(/(?:src|href)="https?:\/\/[^"]+"/g) ?? []) {
+        if (!/^(?:src|href)="https:\/\/boardpost\.app\//.test(url)) assert.fail(`${file}: loads ${url}`);
+      }
     }
     for (const file of readdirSync(publicDir).filter((name) => name.endsWith(".js"))) {
       const js = readFileSync(path.join(publicDir, file), "utf8");
@@ -121,27 +124,34 @@ describe("security headers", () => {
     assert.equal(out.headers.get("Location"), "https://board.example/");
     assert.equal(out.headers.get("X-Content-Type-Options"), "nosniff");
   });
-
 });
 
-describe("long caching for font files", () => {
-  // Only versioned font files (name.vN.woff2) are cached for a year as immutable. A versioned
-  // file never changes: a new font is the next version (and fonts.css points to it). Pin the
-  // hash of each versioned file here when it is added.
-  const PINNED = {};
+describe("long caching for versioned files (fonts and images)", () => {
+  // Only versioned files (name.vN.ext) are cached for a year as immutable. A versioned file never
+  // changes: a new version gets the next number (and whatever references it points to it). Pin
+  // the hash of each versioned file here when it is added.
+  const PINNED = {
+    "img/apple-touch-icon.v1.png": "aaa83dfe8bcf5521c0660548083a5e5ea5088baa289de567c0aee0c6b93e50fa",
+    "img/share.v1.png": "2233ceaf63a524d67056afc7be308e479d2fc2fbc923e67471c009568bda17a0",
+  };
 
-  it("/fonts/*.v*.woff2 is cached for a year as immutable; nothing else is", () => {
+  it("/fonts/*.v*.woff2 and /img/*.v*.png are cached for a year as immutable; nothing else is", () => {
     const rules = parseHeadersFile();
     const cached = rules.filter((rule) => rule.headers.has("Cache-Control"));
     assert.deepEqual(cached.map((rule) => [rule.pattern, rule.headers.get("Cache-Control")]), [
       ["/fonts/*.v*.woff2", "public, max-age=31536000, immutable"],
+      ["/img/*.v*.png", "public, max-age=31536000, immutable"],
     ]);
   });
 
-  it("no versioned font file changed in place, and each one is pinned", () => {
-    const versioned = readdirSync(path.join(publicDir, "fonts")).filter((name) => /\.v\d+\.woff2$/.test(name));
+  it("no versioned file changed in place, and each one is pinned", () => {
+    const versioned = [
+      ...readdirSync(path.join(publicDir, "fonts")).filter((name) => /\.v\d+\.woff2$/.test(name)).map((name) => `fonts/${name}`),
+      ...readdirSync(path.join(publicDir, "img")).filter((name) => /\.v\d+\.png$/.test(name)).map((name) => `img/${name}`),
+    ];
+    assert.ok(versioned.length >= 2);
     for (const name of versioned) {
-      const hash = createHash("sha256").update(readFileSync(path.join(publicDir, "fonts", name))).digest("hex");
+      const hash = createHash("sha256").update(readFileSync(path.join(publicDir, name))).digest("hex");
       assert.ok(name in PINNED, `pin the SHA-256 of ${name} (${hash}) in this test`);
       assert.equal(hash, PINNED[name], `${name} changed in place: ship it as the next version`);
     }
