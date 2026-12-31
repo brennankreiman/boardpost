@@ -2,6 +2,8 @@ import { filterEvents, todayISODate } from "./lib/filter-events.js";
 import { listCategories } from "./lib/categories.js";
 import { eventIdFromSearch, searchWithEventId, usesDesktopDetail } from "./lib/event-detail.js";
 import { SUBMISSION_URL, submissionErrorMessage } from "./submission-endpoint.js";
+import { submissionDateIssues } from "./lib/validate-submission.js";
+import { dateFieldErrors, responseIssues } from "./form-errors.js";
 import { eventIcs, icsFileName } from "./calendar.js";
 import { documentTitle, eventShareUrl, groupByMonth, registrationStatus } from "./event-display.js";
 import {
@@ -792,11 +794,49 @@ function setFormNote(message, kind) {
   formNote.textContent = message;
 }
 
+const DATE_FIELDS = ["eventDate", "registrationDeadline"];
+
+/** Show these field errors (and clear the other date fields). Returns the first invalid input. */
+function setDateFieldErrors(errors) {
+  let first = null;
+  for (const field of DATE_FIELDS) {
+    const input = form.elements[field];
+    const message = document.getElementById(`error-${field}`);
+    if (errors[field]) {
+      input.setAttribute("aria-invalid", "true");
+      message.textContent = errors[field];
+      message.hidden = false;
+      first ??= input;
+    } else {
+      input.removeAttribute("aria-invalid");
+      message.textContent = "";
+      message.hidden = true;
+    }
+  }
+  return first;
+}
+
+/** The date rules from public/lib, against the visitor's local today. */
+function formDateErrors() {
+  const data = Object.fromEntries(new FormData(form).entries());
+  return dateFieldErrors(submissionDateIssues(data, { today: todayISODate() }));
+}
+
+// Once a date error shows, re-check as the visitor edits either date, so it clears when fixed.
+for (const field of DATE_FIELDS) {
+  form.elements[field].addEventListener("change", () => {
+    if (DATE_FIELDS.some((name) => form.elements[name].hasAttribute("aria-invalid"))) {
+      setDateFieldErrors(formDateErrors());
+    }
+  });
+}
+
 function openEventForm() {
   formOpener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   form.reset();
   submitBtn.disabled = false;
   setFormNote("");
+  setDateFieldErrors({});
   dialog.showModal();
 }
 
@@ -928,6 +968,12 @@ form.addEventListener("submit", async (event) => {
   setFormNote("");
 
   const data = Object.fromEntries(new FormData(form).entries());
+  // Same date rules as the Worker, checked first so the visitor sees them at the field.
+  const invalid = setDateFieldErrors(formDateErrors());
+  if (invalid) {
+    invalid.focus();
+    return;
+  }
   submitBtn.disabled = true;
   try {
     const res = await fetch(SUBMISSION_URL, {
@@ -937,10 +983,19 @@ form.addEventListener("submit", async (event) => {
     });
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) {
+      // The server's date rule (earliest "today" on Earth) can still refuse what passed here.
+      const dateErrors = dateFieldErrors(responseIssues(payload));
+      const first = setDateFieldErrors(dateErrors);
+      const others = responseIssues(payload).length > Object.keys(dateErrors).length;
+      if (first && !others) {
+        first.focus();
+        return;
+      }
       setFormNote(submissionErrorMessage(payload) || "Could not submit the event. Try again.", "error");
       return;
     }
     form.reset();
+    setDateFieldErrors({});
     setFormNote("Submitted for review. It will show on the board after it's approved.", "ok");
   } catch (err) {
     console.error(err);
