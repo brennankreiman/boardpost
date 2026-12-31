@@ -151,12 +151,21 @@ describe("long caching for versioned files", () => {
   const PINNED = {
     "img/apple-touch-icon.v1.png": "aaa83dfe8bcf5521c0660548083a5e5ea5088baa289de567c0aee0c6b93e50fa",
     "img/share.v1.png": "2233ceaf63a524d67056afc7be308e479d2fc2fbc923e67471c009568bda17a0",
+    "fonts/dm-sans-italic-latin-ext.v1.woff2": "f01f87dc7f64b876651d8d820286ba9374717eb22195b860f852dd0bdbabf6c3",
+    "fonts/dm-sans-italic-latin.v1.woff2": "a3ea623fec2a53e17b55994dfdf92de634c3e50e08958ebf00f4cdf2e719eccd",
+    "fonts/dm-sans-latin-ext.v1.woff2": "0d0609aee778d21b40bda1d27b7e6b5b3cb1a3e96b90b8831c681aca097c2219",
+    "fonts/dm-sans-latin.v1.woff2": "aa530716b0d351866af7dbfa3eee4120fb36f2d071baff8c234185141865c7ff",
+    "fonts/syne-latin-ext.v1.woff2": "79bc839264c4a3c9b988de4acbc0dcf0d9ca4b41e2df523940f81b78e3d6fdb3",
+    "fonts/syne-latin.v1.woff2": "cfff412005eed2f0152d1c110c78ac564642b943e64322fbd687083177d6fa70",
   };
 
-  it("only /img/* is cached for a year as immutable, and every pattern has at most one splat", () => {
+  it("only /img/* and /fonts/*.woff2 are cached for a year as immutable, and every pattern has at most one splat", () => {
     const rules = parseHeadersFile();
     const cached = rules.filter((rule) => rule.headers.has("Cache-Control"));
-    assert.deepEqual(cached.map((rule) => [rule.pattern, rule.headers.get("Cache-Control")]), [["/img/*", "public, max-age=31536000, immutable"]]);
+    assert.deepEqual(cached.map((rule) => [rule.pattern, rule.headers.get("Cache-Control")]), [
+      ["/img/*", "public, max-age=31536000, immutable"],
+      ["/fonts/*.woff2", "public, max-age=31536000, immutable"],
+    ]);
     // _headers allows a single splat per URL; a second one makes the rule never match.
     for (const rule of rules) assert.ok((rule.pattern.match(/\*/g) ?? []).length <= 1, rule.pattern);
   });
@@ -170,6 +179,26 @@ describe("long caching for versioned files", () => {
       assert.ok(name in PINNED, `pin the SHA-256 of ${name} (${hash}) in this test`);
       assert.equal(hash, PINNED[name], `${name} changed in place: ship it as the next version`);
     }
+  });
+
+  it("every font file under public/fonts is versioned, pinned, and unchanged, and fonts.css points at them", () => {
+    const fontsDir = path.join(publicDir, "fonts");
+    const files = readdirSync(fontsDir)
+      .filter((name) => name.endsWith(".woff2"))
+      .map((name) => `fonts/${name}`);
+    assert.ok(files.length >= 1);
+    for (const name of files) {
+      assert.match(name, /^fonts\/[a-z0-9-]+\.v\d+\.woff2$/, `${name}: font files must be versioned (name.vN.woff2)`);
+      const hash = createHash("sha256").update(readFileSync(path.join(publicDir, name))).digest("hex");
+      assert.ok(name in PINNED, `pin the SHA-256 of ${name} (${hash}) in this test`);
+      assert.equal(hash, PINNED[name], `${name} changed in place: ship it as the next version`);
+    }
+    // Every url() in fonts.css and every preload in index.html names an existing file.
+    const css = readFileSync(path.join(fontsDir, "fonts.css"), "utf8");
+    const html = readFileSync(path.join(publicDir, "index.html"), "utf8");
+    const refs = [...css.matchAll(/url\("\/(fonts\/[^"]+)"\)/g), ...html.matchAll(/href="\/(fonts\/[^"]+\.woff2)"/g)].map((m) => m[1]);
+    assert.ok(refs.length >= files.length);
+    for (const ref of refs) assert.ok(files.includes(ref), `${ref} is referenced but not in public/fonts`);
   });
 });
 
