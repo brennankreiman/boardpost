@@ -60,7 +60,8 @@ describe("wrangler.jsonc deployed envs (resolved by wrangler)", () => {
     assets: {
       directory: "./public",
       binding: "ASSETS",
-      run_worker_first: ["/api", "/api/*"],
+      // "/": share tags for /?event=<id>; robots.txt and sitemap.xml are generated (worker/meta.js).
+      run_worker_first: ["/", "/robots.txt", "/sitemap.xml", "/api", "/api/*"],
       html_handling: "auto-trailing-slash",
       not_found_handling: "404-page",
     },
