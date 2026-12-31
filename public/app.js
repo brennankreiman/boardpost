@@ -1056,6 +1056,10 @@ for (const el of [filterFrom, filterTo]) {
   el.addEventListener("change", scheduleLoad);
 }
 
+// Copyright year: the current year (PO decision). The HTML carries a static fallback.
+const footerYear = document.getElementById("footer-year");
+if (footerYear) footerYear.textContent = String(new Date().getFullYear());
+
 loadCategories();
 renderDatePresets();
 applyDefaultDateRange();

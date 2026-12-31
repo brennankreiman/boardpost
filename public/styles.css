@@ -893,6 +893,7 @@ main {
   .date-range {
     max-width: 36rem;
   }
+}
 
 /* Site footer (B7): four short blocks, one row on wide screens, stacked on phones. */
 .site-footer {

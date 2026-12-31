@@ -23,7 +23,8 @@ describe("index.html copy (B7, PO-approved wording)", () => {
     assert.ok(footer.includes('<a href="mailto:hello@boardpost.app">hello@boardpost.app</a>'));
     assert.ok(footer.includes("Approved events usually show up within a few days."));
     assert.ok(footer.includes("Cloudflare Web Analytics"));
-    assert.ok(footer.includes("© 2026 boardpost"));
+    // The year is set to the current one by app.js; 2026 is the no-JS fallback.
+    assert.ok(footer.includes('© <span id="footer-year">2026</span> boardpost'));
   });
 });
 
@@ -35,6 +36,21 @@ describe("theme-preview.html", () => {
   it("requests no third-party fonts (D36)", async () => {
     for (const name of ["index.html", "404.html", "theme-preview.html"]) {
       assert.doesNotMatch(await page(name), /fonts\.googleapis\.com|fonts\.gstatic\.com/, name);
+    }
+  });
+});
+
+describe("stylesheets", () => {
+  it("have balanced braces (a lost } silently nests later rules in a media query)", async () => {
+    for (const name of ["styles.css", "detail.css", "fonts/fonts.css"]) {
+      const css = (await page(name)).replace(/\/\*[\s\S]*?\*\//g, "").replace(/"[^"]*"|'[^']*'/g, "");
+      let depth = 0;
+      for (const char of css) {
+        if (char === "{") depth += 1;
+        if (char === "}") depth -= 1;
+        assert.ok(depth >= 0, `${name}: } without {`);
+      }
+      assert.equal(depth, 0, `${name}: unclosed {`);
     }
   });
 });
