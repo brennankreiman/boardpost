@@ -9,8 +9,7 @@
     "dev": "node --watch server.js",
     "test": "node --test test/*.test.js",
     "import:year-files": "node scripts/import-year-files.js",
-    "worker:dev": "wrangler dev",
-    "worker:check": "wrangler deploy --dry-run"
+    "worker:dev": "wrangler dev"
   },
   "engines": {
     "node": ">=22.12"

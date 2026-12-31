@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { routeRequest } from "../worker/router.js";
-import worker, { handleRequest } from "../worker/index.js";
+import worker from "../worker/index.js";
 
 function fakeAssets() {
   const calls = [];
@@ -65,19 +65,16 @@ describe("routeRequest", () => {
     assert.deepEqual(handlers.calls, []);
   });
 
-  it("sends every request to the handler on the legacy Worker with no assets binding", async () => {
+  it("routes the API without ever touching ASSETS (POST / is no longer a submission URL)", async () => {
+    const env = { ASSETS: fakeAssets() };
     const handlers = fakeHandlers();
-    await routeRequest(new Request(`${host}/`, { method: "POST", body: "{}" }), {}, handlers);
-    await routeRequest(new Request(`${host}/submit`, { method: "OPTIONS" }), {}, handlers);
-    await routeRequest(new Request(`${host}/api/events`), {}, handlers);
-    await routeRequest(new Request(`${host}/api`, { method: "POST", body: "{}" }), {}, handlers);
-    assert.deepEqual(handlers.calls, [
-      { method: "POST", path: "/" },
-      { method: "OPTIONS", path: "/submit" },
-      { method: "GET", path: "/api/events" },
-      { method: "POST", path: "/api" },
-    ]);
+    await routeRequest(new Request(`${host}/api/submissions`, { method: "POST", body: "{}" }), env, handlers);
+    const root = await routeRequest(new Request(`${host}/`, { method: "POST", body: "{}" }), env, handlers);
+    assert.deepEqual(handlers.calls, [{ method: "POST", path: "/api/submissions" }]);
+    assert.equal(await root.text(), "asset");
+    assert.deepEqual(env.ASSETS.calls, ["/"]);
   });
+
 });
 
 describe("worker default export", () => {
@@ -103,28 +100,5 @@ describe("worker default export", () => {
     assert.deepEqual(env.ASSETS.calls, []);
   });
 
-  it("keeps the legacy Worker byte-identical to handleRequest at every path when there is no ASSETS binding", async () => {
-    const env = { ALLOWED_ORIGINS: "https://board.example", GITHUB_TOKEN: "" };
-    const cases = [
-      ["/", "OPTIONS"],
-      ["/", "POST"],
-      ["/", "GET"],
-      ["/api/events", "GET"],
-      ["/api/submissions", "POST"],
-      ["/anything", "POST"],
-    ];
-    for (const [path, method] of cases) {
-      const make = () =>
-        new Request(`${host}${path}`, {
-          method,
-          headers: { Origin: "https://board.example", "Content-Type": "application/json" },
-          body: method === "POST" ? "{}" : undefined,
-        });
-      const viaWorker = await worker.fetch(make(), env);
-      const direct = await handleRequest(make(), env);
-      assert.equal(viaWorker.status, direct.status, `${method} ${path}`);
-      assert.deepEqual([...viaWorker.headers], [...direct.headers], `${method} ${path}`);
-      assert.equal(await viaWorker.text(), await direct.text(), `${method} ${path}`);
-    }
-  });
+
 });

@@ -14,7 +14,8 @@ export const API_PREFIX = "/api/";
 
 /**
  * @param {Request} request
- * @param {object} env Worker env. `env.ASSETS` is the static-assets binding (absent on the legacy Worker).
+ * @param {object} env Worker env. `env.ASSETS` is the static-assets binding; every config binds it
+ *   (test/worker-config.test.js), and only non-API misses use it.
  * @param {{
  *   submissions: (request: Request, env: object) => Promise<Response>,
  *   events?: (request: Request, env: object) => Promise<Response>,
@@ -22,15 +23,6 @@ export const API_PREFIX = "/api/";
  * }} handlers
  */
 export async function routeRequest(request, env, handlers) {
-  // No assets binding: the legacy top-level boardpost-submissions Worker. Its behavior stays
-  // byte-identical to before the router existed: every request, at any path, goes to the
-  // submission handler. This is also why the legacy POST-to-root URL cannot move onto an
-  // assets-enabled Worker: verified in wrangler dev 2026-12-04, a POST or OPTIONS to an asset
-  // path such as "/" gets 405 from the assets layer and never reaches the Worker.
-  if (!env?.ASSETS) {
-    return handlers.submissions(request, env);
-  }
-
   const { pathname } = new URL(request.url);
 
   if (pathname === "/api/submissions") {

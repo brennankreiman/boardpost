@@ -2,8 +2,8 @@ name: Deploy Worker
 
 # P0-API-2. Staging deploys on every push to the default branch. Production deploys only by
 # manual promote of a commit already on the default branch, behind the `production` GitHub
-# environment (required reviewer: the product owner). The legacy boardpost-submissions Worker
-# (top level of wrangler.jsonc) is never deployed from here.
+# environment (required reviewer: the product owner). The top level of wrangler.jsonc is the
+# local dev config and is never deployed from here.
 #
 # Off until the product owner sets the repository variable DEPLOY_ENABLED to "true" and adds
 # the Actions secrets CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID. Worker secrets
