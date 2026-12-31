@@ -1,0 +1,23 @@
+# Response headers for static assets (Workers static assets, `_headers`). Responses built or
+# forwarded by the Worker get the same security headers from worker/security-headers.js;
+# test/security-headers.test.js keeps the two in step. Not served as a file.
+
+/*
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: strict-origin-when-cross-origin
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://cloudflareinsights.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'
+
+# The theme preview page (internal; served at /theme-preview) also loads Google Fonts.
+/theme-preview*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data:; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://cloudflareinsights.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'
+
+# Every file in /img/ is versioned (name.vN.ext) and never changes: a changed file ships as the
+# next version, and test/security-headers.test.js enforces the names and pins each file's
+# SHA-256. So browsers may keep them for a year. (One splat per pattern is all _headers allows,
+# so the rule covers the folder, and the test keeps unversioned files out of it.) Fonts keep the
+# default revalidating cache until they move to versioned names; then /fonts/*.woff2 gets the
+# same rule and the same test.
+/img/*
+  Cache-Control: public, max-age=31536000, immutable

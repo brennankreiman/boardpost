@@ -3,7 +3,7 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import worker from "../worker/index.js";
-import { escapeHtml, eventJsonLd, eventMeta, handleBoardPage, handleRobots, handleSitemap, jsonLdScript, rewriteBoardPage } from "../worker/meta.js";
+import { clip, escapeHtml, eventJsonLd, eventMeta, handleBoardPage, handleRobots, handleSitemap, jsonLdScript, rewriteBoardPage } from "../worker/meta.js";
 import { normalizeName } from "../public/lib/duplicates.js";
 import { createD1, hasSqlite } from "./fakes/d1.js";
 
@@ -171,6 +171,32 @@ describe("escaping: event text can never become markup", () => {
     assert.equal(tags.jsonLd.description, hostile.description);
   });
 
+  it("bp-qa's B2 case: quotes, tags, <b>, a newline, a tab and ]]>, with no double encoding", () => {
+    const qa = event({ name: `Ride "One" </title><script>alert(1)</script> & Co`, description: `<b>Bold</b> 'single' "double"\nnext\tline ]]> & more` });
+    const html = rewriteBoardPage(INDEX, qa, ORIGIN);
+    const head = html.slice(0, html.indexOf("</head>"));
+    assert.doesNotMatch(head, /<script>alert|<\/title><script|<b>/);
+    assert.doesNotMatch(head, /&amp;amp;|&amp;lt;|&amp;quot;/);
+    const tags = headTags(html);
+    assert.equal(tags.title, `${qa.name} · boardpost`);
+    assert.equal(tags.jsonLd.name, qa.name);
+    assert.equal(tags.jsonLd.description, qa.description);
+    assert.match(tags.description, /<b>Bold<\/b> 'single' "double" next line \]\]> & more$/);
+    const ld = head.match(/application\/ld\+json">([^<]*)</)[1];
+    assert.match(ld, /\\u0026 Co/, "& is \\u0026 in JSON, not an entity");
+  });
+
+  it("the description cut never splits an emoji or leaves half an entity", () => {
+    const emoji = "🚴".repeat(250);
+    const cut = clip(emoji, 200);
+    assert.equal(Array.from(cut).length, 200);
+    assert.ok(cut.endsWith("🚴…"));
+    assert.doesNotMatch(cut, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])/, "no lone high surrogate");
+    const amps = clip(`${"a&b ".repeat(80)}`, 200);
+    const escaped = escapeHtml(amps);
+    assert.doesNotMatch(escaped.replace(/&(amp|lt|gt|quot|#39);/g, ""), /&/, "every & is a whole entity");
+  });
+
   it("a page whose head lost a tag is never half-rewritten", () => {
     const missing = INDEX.replace(/<meta property="og:url"[^>]*>/, "");
     assert.throws(() => rewriteBoardPage(missing, event(), ORIGIN), /0 data-meta="og:url"/);
@@ -252,6 +278,23 @@ describe("GET / through the Worker", { skip }, () => {
     }
   });
 
+  it("canonical and og:url are always https://boardpost.app/?event=<id>: first event param only, extra params dropped, Host never echoed", async () => {
+    const db = createD1({ through: "0001" });
+    insert(db);
+    for (const url of [
+      "https://boardpost.app/?event=evt-a1b2c3d4&event=evt-other000&utm_source=x",
+      "https://boardpost.app/?utm_campaign=y&event=evt-a1b2c3d4",
+      "https://staging.boardpost.app/?event=evt-a1b2c3d4",
+      "https://boardpost-production.example.workers.dev/?event=evt-a1b2c3d4",
+    ]) {
+      const res = await worker.fetch(new Request(url), { DB: db, ASSETS: assets() }, { waitUntil() {} });
+      const tags = headTags(await res.text());
+      assert.equal(tags.canonical, "https://boardpost.app/?event=evt-a1b2c3d4", url);
+      assert.equal(tags["og:url"], "https://boardpost.app/?event=evt-a1b2c3d4", url);
+      assert.equal(tags.jsonLd.url, "https://boardpost.app/?event=evt-a1b2c3d4", url);
+    }
+  });
+
   it("only GET and HEAD for / reach the page handler; other paths still go to the assets", async () => {
     const env = { ASSETS: assets() };
     await worker.fetch(new Request(`${ORIGIN}/`, { method: "POST", body: "x" }), env, { waitUntil() {} });
@@ -277,7 +320,8 @@ describe("robots.txt and sitemap.xml", { skip }, () => {
     insert(db, { id: "evt-past0001", name: "Over", event_date: "2027-03-08" });
     insert(db, { id: "evt-pending1", name: "Pending", event_date: "2027-05-01", status: "pending" });
     insert(db, { id: "evt-local001", name: "Local", event_date: "2027-05-01", board: "local" });
-    const res = await handleSitemap(new Request("https://boardpost.app/sitemap.xml"), { DB: db }, { now: new Date("2027-03-10T18:00:00Z") });
+    // Absolute production URLs whatever host asked.
+    const res = await handleSitemap(new Request("https://staging.boardpost.app/sitemap.xml"), { DB: db }, { now: new Date("2027-03-10T18:00:00Z") });
     assert.equal(res.headers.get("Content-Type"), "application/xml; charset=utf-8");
     assert.equal(
       await res.text(),
