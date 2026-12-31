@@ -1,20 +1,24 @@
 /**
  * Submit form: field errors for the date rules (A1). The rules themselves are
  * submissionDateIssues in public/lib/validate-submission.js, shared with the Worker; this maps
- * its issue strings (and the same strings in a 400's detail.issues) to visitor copy.
+ * its issue strings (DATE_ISSUES, also sent in a 400's detail.issues) to their fields.
  *
  * Pure: no DOM, so it is unit-tested with node:test.
  */
 
+import { DATE_ISSUES } from "./lib/validate-submission.js";
+
+// The issue strings ARE the visitor copy (the server sends them as error.message too), so the
+// field text and the mapping both come from DATE_ISSUES and can't drift from the validator.
 export const DATE_FIELD_COPY = Object.freeze({
-  eventDate: "The event date can't be in the past.",
-  registrationDeadline: "Register by must be on or before the event date.",
+  eventDate: DATE_ISSUES.eventDatePast,
+  registrationDeadline: DATE_ISSUES.deadlineAfterEvent,
 });
 
 // Issue strings from submissionDateIssues, mapped to the field they belong to.
 const ISSUE_FIELDS = Object.freeze({
-  "eventDate must be today or later": "eventDate",
-  "registrationDeadline must be on or before eventDate": "registrationDeadline",
+  [DATE_ISSUES.eventDatePast]: "eventDate",
+  [DATE_ISSUES.deadlineAfterEvent]: "registrationDeadline",
 });
 
 /**

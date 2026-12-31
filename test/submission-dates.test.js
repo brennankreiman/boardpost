@@ -3,7 +3,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { earliestToday, submissionDateIssues, submissionIssues } from "../public/lib/validate-submission.js";
+import { DATE_ISSUES, earliestToday, submissionDateIssues, submissionIssues } from "../public/lib/validate-submission.js";
 import { handleSubmission } from "../worker/submissions.js";
 import { handleModeration } from "../worker/moderation/index.js";
 import { normalizeName } from "../public/lib/duplicates.js";
@@ -12,8 +12,15 @@ import { createD1, hasSqlite } from "./fakes/d1.js";
 
 const skip = !hasSqlite && "node:sqlite is not available";
 const valid = { name: "Ride", eventDate: "2027-05-01", registrationDeadline: "2027-04-01", cost: "Free", category: "Road" };
-const PAST = "eventDate must be today or later";
-const DEADLINE = "registrationDeadline must be on or before eventDate";
+const PAST = "The event date can't be in the past.";
+const DEADLINE = "Register by must be on or before the event date.";
+
+describe("date-rule messages", () => {
+  it("are the visitor copy the form maps to its fields", () => {
+    assert.deepEqual(DATE_ISSUES, { eventDatePast: PAST, deadlineAfterEvent: DEADLINE });
+    assert.ok(Object.isFrozen(DATE_ISSUES));
+  });
+});
 
 describe("earliestToday: the earliest calendar date anywhere (UTC-12)", () => {
   it("is the UTC date 12 hours ago", () => {
