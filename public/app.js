@@ -7,6 +7,7 @@ import { documentTitle, eventShareUrl, groupByMonth, registrationStatus } from "
 import {
   COPY,
   DATE_DEBOUNCE_MS,
+  DATE_PRESETS,
   EVENTS_URL,
   REQUEST_TIMEOUT_MS,
   SEARCH_DEBOUNCE_MS,
@@ -17,6 +18,9 @@ import {
   eventUrl,
   eventsQuery,
   filtersSet,
+  matchPreset,
+  panelFilterCount,
+  presetRange,
   queryRange,
   readEventResponse,
   readEventsResponse,
@@ -36,6 +40,10 @@ const filterQ = document.getElementById("filter-q");
 const filterCategory = document.getElementById("filter-category");
 const filterFrom = document.getElementById("filter-from");
 const filterTo = document.getElementById("filter-to");
+const filtersSection = document.querySelector(".filters");
+const filtersToggle = document.getElementById("filters-toggle");
+const filtersCount = document.getElementById("filters-count");
+const datePresets = document.getElementById("date-presets");
 const rangeError = document.getElementById("filter-range-error");
 const refreshNotice = document.getElementById("refresh-notice");
 const statusNotice = document.getElementById("status-notice");
@@ -732,16 +740,48 @@ function scheduleFilter() {
   searchTimer = setTimeout(() => applyFilters({ userChange: true }), SEARCH_DEBOUNCE_MS);
 }
 
-function defaultToDate(now = new Date()) {
-  const twoYearsOut = new Date(now.getFullYear() + 2, now.getMonth(), now.getDate());
-  return todayISODate(twoYearsOut);
-}
-
 function applyDefaultDateRange() {
-  defaultRange = { from: todayISODate(), to: defaultToDate() };
+  defaultRange = presetRange("all", todayISODate());
   filterFrom.value = defaultRange.from;
   filterTo.value = defaultRange.to;
+  syncFilterControls();
 }
+
+function renderDatePresets() {
+  datePresets.innerHTML = DATE_PRESETS.map(
+    (preset) =>
+      `<button type="button" class="btn btn-ghost chip" data-preset="${preset.id}" aria-pressed="false">${preset.label}</button>`
+  ).join("");
+}
+
+/** Pressed state of the date chips, and the count on the phone Filters button. */
+function syncFilterControls() {
+  const active = matchPreset({ from: filterFrom.value, to: filterTo.value }, todayISODate());
+  for (const chip of datePresets.querySelectorAll("[data-preset]")) {
+    chip.setAttribute("aria-pressed", String(chip.dataset.preset === active));
+  }
+  const count = panelFilterCount(
+    { category: filterCategory.value, from: filterFrom.value, to: filterTo.value },
+    defaultRange
+  );
+  filtersCount.textContent = count ? String(count) : "";
+}
+
+datePresets.addEventListener("click", (event) => {
+  const chip = event.target instanceof Element ? event.target.closest("[data-preset]") : null;
+  if (!chip) return;
+  const range = presetRange(chip.dataset.preset, todayISODate());
+  filterFrom.value = range.from;
+  filterTo.value = range.to;
+  syncFilterControls();
+  loadBoard({ userChange: true });
+});
+
+filtersToggle.addEventListener("click", () => {
+  const open = !filtersSection.classList.contains("is-open");
+  filtersSection.classList.toggle("is-open", open);
+  filtersToggle.setAttribute("aria-expanded", String(open));
+});
 
 function clearFilters() {
   clearTimeout(searchTimer);
@@ -951,13 +991,18 @@ form.addEventListener("submit", async (event) => {
 });
 
 filterQ.addEventListener("input", scheduleFilter);
-filterCategory.addEventListener("change", () => applyFilters({ userChange: true }));
+filterCategory.addEventListener("change", () => {
+  syncFilterControls();
+  applyFilters({ userChange: true });
+});
 for (const el of [filterFrom, filterTo]) {
+  el.addEventListener("input", syncFilterControls);
   el.addEventListener("input", scheduleLoad);
   el.addEventListener("change", scheduleLoad);
 }
 
 loadCategories();
+renderDatePresets();
 applyDefaultDateRange();
 await loadBoard();
 revealExpandedRow();

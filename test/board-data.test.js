@@ -13,6 +13,12 @@ import {
   resultCountText,
   eventUrl,
   readEventResponse,
+  addDays,
+  addMonths,
+  DATE_PRESETS,
+  matchPreset,
+  panelFilterCount,
+  presetRange,
 } from "../public/board-data.js";
 
 const today = "2026-12-22";
@@ -151,5 +157,44 @@ describe("deep-link lookup (GET /api/events/:id)", () => {
     assert.equal(readEventResponse(404, { error: { code: "not_found" } }), null);
     assert.throws(() => readEventResponse(503, { error: { code: "unavailable" } }), { reason: "http" });
     assert.throws(() => readEventResponse(200, { events: [] }), { reason: "bad_body" });
+  });
+});
+
+describe("date presets (B6)", () => {
+  const today = "2026-12-30";
+
+  it("adds calendar days and clamps months to the shorter month", () => {
+    assert.equal(addDays(today, 30), "2027-01-29");
+    assert.equal(addDays("2027-02-27", 2), "2027-03-01");
+    assert.equal(addMonths("2027-01-31", 1), "2027-02-28");
+    assert.equal(addMonths("2028-02-29", 24), "2030-02-28");
+    assert.equal(addMonths(today, 3), "2027-03-30");
+  });
+
+  it("offers the three approved presets, in order", () => {
+    assert.deepEqual(
+      DATE_PRESETS.map((p) => p.label),
+      ["Next 30 days", "Next 3 months", "All upcoming"]
+    );
+  });
+
+  it("sets From to today and To from the preset; All upcoming is the default range", () => {
+    assert.deepEqual(presetRange("30d", today), { from: today, to: "2027-01-29" });
+    assert.deepEqual(presetRange("3m", today), { from: today, to: "2027-03-30" });
+    assert.deepEqual(presetRange("all", today), { from: today, to: "2028-12-30" });
+  });
+
+  it("matches the current dates to a preset, or none for custom dates", () => {
+    assert.equal(matchPreset(presetRange("3m", today), today), "3m");
+    assert.equal(matchPreset(presetRange("all", today), today), "all");
+    assert.equal(matchPreset({ from: today, to: "2027-02-01" }, today), null);
+    assert.equal(matchPreset({ from: "", to: "" }, today), null);
+  });
+
+  it("counts the folded phone filters: a category and non-default dates", () => {
+    const defaults = presetRange("all", today);
+    assert.equal(panelFilterCount({ category: "All", ...defaults }, defaults), 0);
+    assert.equal(panelFilterCount({ category: "Gravel", ...defaults }, defaults), 1);
+    assert.equal(panelFilterCount({ category: "Gravel", ...presetRange("30d", today) }, defaults), 2);
   });
 });
