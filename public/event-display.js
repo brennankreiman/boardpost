@@ -49,6 +49,57 @@ export function groupByMonth(events) {
   return groups;
 }
 
+const monthShortFmt = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" });
+const dayFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+
+export const MONTH_STRIP_MAX = 12;
+
+/**
+ * Cells for the month strip: every month from the first to the last month that has events,
+ * including empty months in between, capped at MONTH_STRIP_MAX.
+ * @returns {{ key: string, short: string, year: string, label: string, count: number }[]}
+ */
+export function monthStrip(events, max = MONTH_STRIP_MAX) {
+  const groups = groupByMonth(events);
+  if (!groups.length) return [];
+  const counts = new Map(groups.map((g) => [g.key, g.events.length]));
+  const [y0, m0] = groups[0].key.split("-").map(Number);
+  const last = groups.at(-1).key;
+  const cells = [];
+  for (let i = 0; cells.length < max; i++) {
+    const date = new Date(Date.UTC(y0, m0 - 1 + i, 1));
+    const key = date.toISOString().slice(0, 7);
+    if (key > last) break;
+    cells.push({
+      key,
+      short: monthShortFmt.format(date),
+      year: String(date.getUTCFullYear()),
+      label: monthFmt.format(date),
+      count: counts.get(key) ?? 0,
+    });
+  }
+  return cells;
+}
+
+/**
+ * The line under a month heading: "2 events. Next to close: Apr 1." The next deadline is the
+ * earliest register-by date that hasn't passed (today, local, still counts).
+ */
+export function monthSummary(events, today) {
+  const count = `${events.length} ${events.length === 1 ? "event" : "events"}.`;
+  const open = events
+    .map((event) => event.registrationDeadline)
+    .filter((deadline) => deadline && deadline >= today)
+    .sort();
+  if (open.length) return `${count} Next to close: ${dayFmt.format(new Date(utcDay(open[0])))}.`;
+  return `${count} Registration has closed.`;
+}
+
+/** The id of a month's heading, for the strip's jump links. */
+export function monthHeadingId(key) {
+  return `month-${key}`;
+}
+
 /** The link to share for an event: this page with only `?event=<id>`. */
 export function eventShareUrl(origin, pathname, id) {
   return `${origin}${pathname}?${new URLSearchParams({ event: id })}`;
