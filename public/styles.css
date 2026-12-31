@@ -222,6 +222,8 @@ main {
 
 .clear-slot {
   display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
   align-items: end;
   justify-content: flex-start;
   min-width: 0;
@@ -249,6 +251,40 @@ main {
 
 .filters > .grow {
   min-width: 0;
+}
+
+/* Wide screens: the panel's children sit in the .filters grid as before. */
+.filter-panel {
+  display: contents;
+}
+
+.filters .filters-toggle {
+  display: none;
+}
+
+.date-presets {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+}
+
+.chip {
+  padding: var(--button-pad-compact);
+  font-size: var(--text-xs);
+  font-weight: var(--weight-semibold);
+  white-space: nowrap;
+}
+
+.chip[aria-pressed="true"] {
+  background: var(--lane);
+  border-color: var(--lane);
+  color: var(--color-on-brand);
+}
+
+/* The dot is decoration: screen readers hear "Filters 2" (alt text after the slash). */
+.filters-count:not(:empty)::before {
+  content: " · ";
+  content: " · " / "";
 }
 
 .field em {
@@ -431,10 +467,6 @@ main {
   font-size: var(--text-sm);
   color: var(--color-text-muted);
   overflow-wrap: anywhere;
-}
-
-.share-status:empty {
-  display: none;
 }
 
 /* D31: the deadline warning needs text, not just color (WCAG 1.4.1). */
@@ -811,8 +843,26 @@ main {
     align-items: flex-start;
   }
 
+  /* Search and the Filters button share the first row; the rest folds away (B3). */
   .filters {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .filters .filters-toggle {
+    display: inline-flex;
+    padding: var(--button-pad-compact);
+    height: var(--control-height);
+  }
+
+  .filter-panel {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.85rem;
+  }
+
+  .filters:not(.is-open) .filter-panel {
+    display: none;
   }
 
   .date-clear-row {
@@ -843,6 +893,19 @@ main {
      full width, in DOM order, so each label stays on one line. */
   .form-actions {
     flex-direction: column;
+  }
+}
+
+/* Medium widths: the chips and Clear filters get their own row under the dates, instead of
+   wrapping 2-3 rows deep in a half-width column (which also left the dates too narrow at
+   641-660px). From 1280px up they fit beside the dates. */
+@media (min-width: 641px) and (max-width: 1279px) {
+  .date-clear-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .date-range {
+    max-width: 36rem;
   }
 }
 

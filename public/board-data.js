@@ -137,3 +137,60 @@ export function emptyKind({ fetchedCount, filtered }) {
 export function resultCountText(count) {
   return `${count} event${count === 1 ? "" : "s"}`;
 }
+
+function isoParts(iso) {
+  return String(iso).split("-").map(Number);
+}
+
+function isoFromUtc(ms) {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+/** `iso` plus `days` calendar days. */
+export function addDays(iso, days) {
+  const [y, m, d] = isoParts(iso);
+  return isoFromUtc(Date.UTC(y, m - 1, d + days));
+}
+
+/** `iso` plus `months`, clamped to the last day of a shorter month (Jan 31 + 1 = Feb 28). */
+export function addMonths(iso, months) {
+  const [y, m, d] = isoParts(iso);
+  const lastDay = new Date(Date.UTC(y, m - 1 + months + 1, 0)).getUTCDate();
+  return isoFromUtc(Date.UTC(y, m - 1 + months, Math.min(d, lastDay)));
+}
+
+/**
+ * Date preset chips (B6). "All upcoming" is the board's default range: today to two years out,
+ * the same range the board opens with, so choosing it is the same as clearing the dates.
+ */
+export const DATE_PRESETS = Object.freeze([
+  { id: "30d", label: "Next 30 days" },
+  { id: "3m", label: "Next 3 months" },
+  { id: "all", label: "All upcoming" },
+]);
+
+export const DEFAULT_RANGE_MONTHS = 24;
+
+/** The From/To a preset sets, from the visitor's local today. */
+export function presetRange(id, today) {
+  if (id === "30d") return { from: today, to: addDays(today, 30) };
+  if (id === "3m") return { from: today, to: addMonths(today, 3) };
+  return { from: today, to: addMonths(today, DEFAULT_RANGE_MONTHS) };
+}
+
+/** The preset the current dates match, or null for custom dates. */
+export function matchPreset({ from = "", to = "" }, today) {
+  for (const preset of DATE_PRESETS) {
+    const range = presetRange(preset.id, today);
+    if (range.from === from && range.to === to) return preset.id;
+  }
+  return null;
+}
+
+/** How many filters inside the collapsed mobile panel are set: Category, and non-default dates. */
+export function panelFilterCount({ category = "All", from = "", to = "" }, defaults) {
+  let count = 0;
+  if (category !== "" && category !== "All") count += 1;
+  if (from !== defaults.from || to !== defaults.to) count += 1;
+  return count;
+}
