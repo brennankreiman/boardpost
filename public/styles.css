@@ -1,19 +1,16 @@
 /* Tokens: docs/design/system.md section 8. Old short names are aliases. */
 :root {
   /* color */
-  --color-text: #12160f;
-  --color-text-muted: #4a5842;
-  --color-bg: #e8efe2;
-  --color-bg-alt: #d5e0cc;
-  --color-bg-glow: #f4ffd4;
-  --color-bg-shade: #c5d8b8;
-  --color-bg-top: #f3f7ee;
-  --color-bg-bottom: #cfdcbc;
+  /* Warm off-white paper and warm ink (2027 schedule look). Lime stays the one accent. */
+  --color-text: #1c1a16;
+  --color-text-muted: #5d584e;
+  --color-bg: #faf8f3;
+  --color-bg-alt: #eeeae1;
   --color-surface: rgba(255, 255, 255, 0.55);
   --color-surface-hover: rgba(255, 255, 255, 0.82);
   --color-surface-active: rgba(255, 255, 255, 0.9);
   --color-surface-subtle: rgba(255, 255, 255, 0.35);
-  --color-surface-raised: #f7faf3;
+  --color-surface-raised: #fffdf9;
   --color-field: rgba(255, 255, 255, 0.72);
   --color-field-focus: #ffffff;
   --color-brand: #1f2a18;
@@ -23,15 +20,17 @@
   --color-accent-hover: #d8ff4f;
   --color-on-accent: #15200c;
   --color-danger: #a33a2a;
-  --color-border: rgba(18, 22, 15, 0.14);
-  --color-border-strong: rgba(18, 22, 15, 0.5);
-  --color-border-hover: rgba(31, 42, 24, 0.28);
-  --color-backdrop: rgba(18, 22, 15, 0.45);
+  --color-border: rgba(28, 26, 22, 0.14);
+  --color-border-strong: rgba(28, 26, 22, 0.5);
+  --color-border-hover: rgba(28, 26, 22, 0.28);
+  --color-backdrop: rgba(28, 26, 22, 0.45);
   --color-focus-glow: rgba(200, 241, 53, 0.45);
 
   /* type */
+  /* Syne is the wordmark only. Inter for text, UI and event names; Newsreader for big headings. */
   --font-display: "Syne", system-ui, sans-serif;
-  --font-body: "DM Sans", system-ui, sans-serif;
+  --font-body: "Inter", system-ui, sans-serif;
+  --font-serif: "Newsreader", Georgia, serif;
   --text-2xs: 0.75rem;
   --text-xs: 0.875rem;
   --text-sm: 0.92rem;
@@ -82,7 +81,6 @@
   --shadow-dialog: 0 18px 40px rgba(18, 22, 15, 0.12);
   --blur-surface: 8px;
   --blur-backdrop: 3px;
-  --grain-opacity: 0.35;
 
   /* motion */
   --duration-fast: 0.15s;
@@ -132,21 +130,8 @@ body {
   min-height: 100vh;
   font-family: var(--font-body);
   color: var(--ink);
-  background:
-    radial-gradient(1200px 600px at 10% -10%, #f4ffd4 0%, transparent 55%),
-    radial-gradient(900px 500px at 100% 0%, #c5d8b8 0%, transparent 50%),
-    linear-gradient(165deg, #f3f7ee 0%, var(--paper) 45%, #cfdcbc 100%);
+  background: var(--color-bg);
   line-height: 1.45;
-}
-
-.grain {
-  pointer-events: none;
-  position: fixed;
-  inset: 0;
-  opacity: 0.35;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.45'/%3E%3C/svg%3E");
-  mix-blend-mode: multiply;
-  z-index: 0;
 }
 
 .site-header,
@@ -372,10 +357,10 @@ main {
 
 .event-name {
   margin: 0;
-  font-family: var(--font-display);
-  font-size: 1.15rem;
-  font-weight: 700;
-  letter-spacing: -0.02em;
+  font-family: var(--font-body);
+  font-size: 1.1rem;
+  font-weight: var(--weight-semibold);
+  letter-spacing: -0.01em;
 }
 
 .event-location {
@@ -452,10 +437,10 @@ main {
 /* Month breaks in the list. Headings, so screen-reader heading navigation jumps by month. */
 .month-heading {
   margin: var(--space-sm) 0 0;
-  font-family: var(--font-display);
-  font-size: var(--text-lg);
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-family: var(--font-serif);
+  font-size: var(--text-2xl);
+  font-weight: var(--weight-medium);
+  letter-spacing: -0.015em;
   color: var(--color-text);
 }
 
@@ -728,7 +713,7 @@ main {
   border: 1px solid var(--line);
   border-radius: 18px;
   padding: 0;
-  background: #f7faf3;
+  background: var(--color-surface-raised);
   box-shadow: var(--shadow);
 }
 
@@ -750,9 +735,10 @@ main {
 
 .event-dialog h2 {
   margin: 0;
-  font-family: var(--font-display);
-  font-size: 1.55rem;
-  letter-spacing: -0.03em;
+  font-family: var(--font-serif);
+  font-size: 1.75rem;
+  font-weight: var(--weight-medium);
+  letter-spacing: -0.015em;
 }
 
 .icon-close {
