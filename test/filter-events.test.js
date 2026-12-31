@@ -90,3 +90,24 @@ describe("filterEvents", () => {
     );
   });
 });
+
+describe("filterEvents search (B5)", () => {
+  const wide = { today: TODAY, from: "2026-01-01", to: "2027-12-31" };
+
+  it("matches the category label, case-insensitive, even when the name lacks the word", () => {
+    const events = [
+      ...sample,
+      { id: "fondo", name: "Mountain Loop Fondo", eventDate: "2027-05-01", category: "Gravel", location: "Ukiah, CA" },
+    ];
+    assert.deepEqual(
+      filterEvents(events, { ...wide, q: "gravel" }).map((e) => e.id),
+      ["past-gravel", "fondo"]
+    );
+    assert.deepEqual(filterEvents(events, { ...wide, q: "ROAD" }).map((e) => e.id), ["past-road", "later"]);
+  });
+
+  it("still matches the name and the location", () => {
+    assert.deepEqual(filterEvents(sample, { ...wide, q: "otter" }).map((e) => e.id), ["later"]);
+    assert.deepEqual(filterEvents(sample, { ...wide, q: "bend" }).map((e) => e.id), ["past-gravel"]);
+  });
+});

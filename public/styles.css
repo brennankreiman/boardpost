@@ -469,10 +469,6 @@ main {
   overflow-wrap: anywhere;
 }
 
-.share-status:empty {
-  display: none;
-}
-
 /* D31: the deadline warning needs text, not just color (WCAG 1.4.1). */
 .badge-warn {
   display: inline-block;
@@ -888,6 +884,19 @@ main {
      full width, in DOM order, so each label stays on one line. */
   .form-actions {
     flex-direction: column;
+  }
+}
+
+/* Medium widths: the chips and Clear filters get their own row under the dates, instead of
+   wrapping 2-3 rows deep in a half-width column (which also left the dates too narrow at
+   641-660px). From 1280px up they fit beside the dates. */
+@media (min-width: 641px) and (max-width: 1279px) {
+  .date-clear-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .date-range {
+    max-width: 36rem;
   }
 }
 

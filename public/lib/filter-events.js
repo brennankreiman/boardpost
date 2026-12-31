@@ -30,7 +30,8 @@ export function filterEvents(events, { category, q, from, to, today } = {}) {
     result = result.filter(
       (e) =>
         e.name.toLowerCase().includes(needle) ||
-        (e.location || "").toLowerCase().includes(needle)
+        (e.location || "").toLowerCase().includes(needle) ||
+        (e.category || "").toLowerCase().includes(needle)
     );
   }
 
