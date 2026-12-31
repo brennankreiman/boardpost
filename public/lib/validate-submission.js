@@ -84,6 +84,8 @@ export function earliestToday(now = new Date()) {
  * existing row, must stay publishable. Dates that are missing or malformed are left to
  * submissionIssues, so each problem is reported once.
  *
+ * The messages are visitor copy: the form shows the server's `message` as is.
+ *
  * @param {object} body the submission
  * @param {{ today: string }} options today as YYYY-MM-DD: earliestToday() in the Worker, the
  *   visitor's local date in the form
@@ -93,10 +95,10 @@ export function submissionDateIssues(body, { today }) {
   const deadline = typeof body?.registrationDeadline === "string" ? body.registrationDeadline.trim() : "";
   const issues = [];
   if (isISODate(eventDate) && eventDate < today) {
-    issues.push("eventDate must be today or later");
+    issues.push("The event date has already passed.");
   }
   if (isISODate(eventDate) && isISODate(deadline) && deadline > eventDate) {
-    issues.push("registrationDeadline must be on or before eventDate");
+    issues.push("The register-by date must be on or before the event date.");
   }
   return issues;
 }
