@@ -1,5 +1,6 @@
 /**
  * GET /api/events (P1-API-3): published events from D1, per docs/api/openapi.yaml.
+ * GET /api/events/:id: one published event, for deep links outside the board's range.
  *
  * D1 is the event store and the board reads this endpoint. The year files were imported by
  * 0002 and are frozen, so events published through the moderation API (P1-API-6) appear here,
@@ -10,6 +11,9 @@ import { isKnownSport } from "../public/lib/categories.js";
 import { isISODate } from "../public/lib/validate-event.js";
 
 export const MAX_EVENTS = 1000;
+export const EVENTS_PATH = "/api/events";
+// Event ids: "evt-" plus lowercase letters, digits and hyphens (imported ids and evt-<8 hex>).
+const EVENT_ID = /^evt-[0-9a-z-]{1,40}$/;
 export const EVENTS_CACHE_CONTROL = "public, max-age=60, s-maxage=60";
 
 // Matches the index events_board_status_date (board, status, event_date, name, id), so the
@@ -39,7 +43,12 @@ export async function handleEvents(request, env, { now = new Date() } = {}) {
     return errorResponse(405, "method_not_allowed", "Use GET.", { Allow: "GET, HEAD" });
   }
 
-  const params = new URL(request.url).searchParams;
+  const url = new URL(request.url);
+  if (url.pathname !== EVENTS_PATH) {
+    return handleEvent(url.pathname.slice(EVENTS_PATH.length + 1), env); // raw: ids never need escaping
+  }
+
+  const params = url.searchParams;
   const board = params.get("board") ?? "events";
   const sport = params.get("sport");
   let from = params.get("from");
@@ -99,6 +108,37 @@ export async function handleEvents(request, env, { now = new Date() } = {}) {
     status: 200,
     headers: { "Content-Type": "application/json", "Cache-Control": EVENTS_CACHE_CONTROL },
   });
+}
+
+/**
+ * GET /api/events/:id: `{ event }` in the list's shape, only while the event is published on
+ * the events board. Anything else (pending, rejected, cancelled, another board, an unknown or
+ * malformed id) is the same 404, so the endpoint never reveals unpublished rows.
+ */
+async function handleEvent(id, env) {
+  if (!EVENT_ID.test(id)) return notFound();
+  if (!env?.DB) {
+    console.error(JSON.stringify({ message: "D1 binding DB is not configured" }));
+    return errorResponse(503, "unavailable", "Events are not available right now.");
+  }
+  let row;
+  try {
+    row = await env.DB.prepare(`SELECT ${COLUMNS} FROM events WHERE id = ? AND board = 'events' AND status = 'published'`)
+      .bind(id)
+      .first();
+  } catch (err) {
+    console.error(JSON.stringify({ message: "failed to read event", error: err instanceof Error ? err.message : String(err) }));
+    return errorResponse(503, "unavailable", "Events are not available right now.");
+  }
+  if (!row) return notFound();
+  return new Response(JSON.stringify({ event: toEvent(row) }), {
+    status: 200,
+    headers: { "Content-Type": "application/json", "Cache-Control": EVENTS_CACHE_CONTROL },
+  });
+}
+
+function notFound() {
+  return errorResponse(404, "not_found", "No published event has this id.");
 }
 
 /** D1 row to today's public event shape plus `sport`. Empty optional fields are omitted, as in the year files. */

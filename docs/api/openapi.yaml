@@ -16,6 +16,8 @@ info:
     - JSON keys are camelCase everywhere: event fields, query results, and moderation bodies.
     - Every 4xx and 5xx body is `{ "error": { "code", "message", "detail"?, "state"? } }`,
       including 404 `not_found` for an unknown `/api` path. Clients branch on the HTTP status and `error.code`, never on `message`.
+    - An unexpected server error on any `/api` path is 500 `internal` with `Cache-Control: no-store`
+      (never Cloudflare's HTML error page). Clients treat it like 503: try again later.
     - Strings are trimmed before validation. A whitespace-only value counts as missing, and
       length limits apply after trimming. Unknown body properties are ignored and never stored.
     - Validation, categories, and duplicate detection run through the shared `public/lib`
@@ -98,6 +100,46 @@ paths:
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
         "503":
           description: "`unavailable`: no D1 binding, or the D1 read failed. `Cache-Control: no-store`."
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+
+  /api/events/{id}:
+    get:
+      tags: [public]
+      summary: One published event
+      description: |
+        The event in the same shape as a `GET /api/events` list item, whatever its date (past
+        events included). For deep links (`/?event=<id>`) to an event outside the board's
+        fetched range. Only `published` events on the events board are served; a pending,
+        rejected, cancelled, other-board, unknown, or malformed id is the same 404, so the
+        endpoint never reveals unpublished rows.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, pattern: "^evt-[0-9a-z-]{1,40}$", example: evt-0fefa948 }
+      responses:
+        "200":
+          description: The event.
+          headers:
+            Cache-Control:
+              schema: { type: string, const: "public, max-age=60, s-maxage=60" }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [event]
+                properties:
+                  event: { $ref: "#/components/schemas/Event" }
+        "404":
+          description: "`not_found`: no published event on the events board has this id. `Cache-Control: no-store`."
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "405":
+          description: "`method_not_allowed`: only GET and HEAD. Carries `Allow: GET, HEAD`."
+          headers:
+            Allow: { schema: { type: string, const: "GET, HEAD" } }
+          content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
+        "503":
+          description: "`unavailable`: no D1 binding, or the D1 read failed."
           content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
 
   /api/submissions:
@@ -429,7 +471,7 @@ components:
         Retry-After: { schema: { type: integer }, required: true }
       content: { application/json: { schema: { $ref: "#/components/schemas/Error" } } }
     MutationOk:
-      description: Applied (or replayed). Returns the row after the change. A replay carries `Idempotent-Replayed: true` and the stored body unchanged.
+      description: "Applied (or replayed). Returns the row after the change. A replay carries `Idempotent-Replayed: true` and the stored body unchanged."
       content:
         application/json:
           schema:
