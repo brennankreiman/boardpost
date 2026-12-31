@@ -75,20 +75,13 @@ describe("security headers", () => {
     }
   });
 
-  it("only the theme preview page may load Google Fonts", () => {
-    const preview = rules.find((rule) => rule.pattern === "/theme-preview*");
-    assert.deepEqual(preview.detached, ["Content-Security-Policy"]);
-    const csp = directives(preview.headers.get("Content-Security-Policy"));
-    assert.ok(csp.get("style-src").includes("https://fonts.googleapis.com"));
-    assert.ok(csp.get("font-src").includes("https://fonts.gstatic.com"));
-    // Otherwise identical to the site CSP.
-    const site = directives(CONTENT_SECURITY_POLICY);
-    for (const [name, values] of csp) {
-      if (name === "style-src" || name === "font-src") continue;
-      assert.deepEqual(values, site.get(name), name);
-    }
+  it("one CSP for the whole site: no page-specific override, no third-party font hosts", () => {
+    assert.deepEqual(rules.filter((rule) => rule.headers.has("Content-Security-Policy")).map((rule) => rule.pattern), ["/*"]);
+    assert.ok(rules.every((rule) => rule.detached.length === 0), "nothing detaches a header");
+    assert.doesNotMatch(readFileSync(path.join(publicDir, "_headers"), "utf8"), /googleapis|gstatic/);
     assert.doesNotMatch(CONTENT_SECURITY_POLICY, /googleapis|gstatic/);
   });
+
 
   it("the Worker adds the set to everything it returns: API, assets forwarded for a miss, and errors", async () => {
     const assets = { fetch: async () => new Response("<!doctype html>", { status: 404, headers: { "Content-Type": "text/html" } }) };
