@@ -18,8 +18,9 @@ function listFiles(dir) {
 
 const config = parseJsonc(readFileSync(path.join(root, "wrangler.jsonc"), "utf8"));
 
-// The top level is the local dev config; the named envs are what CI deploys.
-const assetEnvs = [["top level (dev)", config], ...Object.entries(config.env ?? {})].filter(([, env]) => env.assets);
+// The top level is the local dev config; the named envs are what CI deploys. Every one serves the
+// site: the router relies on ASSETS being bound everywhere (worker/router.js).
+const assetEnvs = [["top level (dev)", config], ...Object.entries(config.env ?? {})];
 
 describe("wrangler.jsonc top level (local dev, never deployed)", () => {
   it("is the boardpost-dev Worker with no named dev env", () => {
@@ -130,8 +131,9 @@ describe("wrangler.jsonc deployed envs (resolved by wrangler)", () => {
 });
 
 describe("wrangler.jsonc static assets", () => {
-  it("has at least one env that serves the site", () => {
-    assert.ok(assetEnvs.length >= 1);
+  it("every config (top level, staging, production) binds ASSETS", () => {
+    assert.deepEqual(assetEnvs.map(([name]) => name), ["top level (dev)", "staging", "production"]);
+    for (const [name, env] of assetEnvs) assert.ok(env.assets, name);
   });
 
   for (const [name, env] of assetEnvs) {
