@@ -109,6 +109,7 @@ Current list: Alleycat, Charity, Cycle Messenger, Cyclocross, Gravel, MTB, Other
 | `public/board-data.js` | Board query, response handling, and state copy (pure, unit-tested) |
 | `public/detail-controller.js` | Detail view and history decisions (pure, unit-tested) |
 | `public/event-display.js` | Registration state, month groups, share URL, tab title (pure, unit-tested) |
+| `public/calendar.js` | All-day `.ics` for "Add to calendar" (pure, unit-tested) |
 | `public/submission-endpoint.js` | Form URL and error-body reader |
 | `public/fonts/` | Self-hosted DM Sans and Syne, with OFL text |
 | `public/404.html` | Not-found page, served at any path |

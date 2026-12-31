@@ -2,6 +2,7 @@ import { filterEvents, todayISODate } from "./lib/filter-events.js";
 import { listCategories } from "./lib/categories.js";
 import { eventIdFromSearch, searchWithEventId, usesDesktopDetail } from "./lib/event-detail.js";
 import { SUBMISSION_URL, submissionErrorMessage } from "./submission-endpoint.js";
+import { eventIcs, icsFileName } from "./calendar.js";
 import { documentTitle, eventShareUrl, groupByMonth, registrationStatus } from "./event-display.js";
 import {
   COPY,
@@ -58,6 +59,7 @@ const detailRegister = document.getElementById("detail-register");
 const detailRegisterClosed = document.getElementById("detail-register-closed");
 const detailClosed = document.getElementById("detail-closed");
 const detailShare = document.getElementById("detail-share");
+const detailCalendar = document.getElementById("detail-calendar");
 const detailShareStatus = document.getElementById("detail-share-status");
 
 const dateFmt = new Intl.DateTimeFormat("en-US", {
@@ -198,6 +200,7 @@ function detailBlock(event) {
       <div class="detail-actions">
         ${more}
         ${register}
+        <button type="button" class="btn btn-ghost" data-calendar-event="${escapeHtml(event.id)}">Add to calendar</button>
         ${shareButtonHtml(event.id)}
         <button type="button" class="btn btn-ghost detail-dismiss">Close</button>
       </div>
@@ -379,6 +382,23 @@ function populateDetail(event) {
   if (status === "closed") detailRegister.hidden = true;
   detailShare.dataset.shareEvent = event.id;
   detailShareStatus.textContent = "";
+  detailCalendar.dataset.calendarEvent = event.id;
+}
+
+/** Download an all-day .ics for the event (B4). Calendars on phones open it directly. */
+function downloadCalendar(id) {
+  const event = findFetchedEvent(id);
+  if (!event) return;
+  const url = eventShareUrl(window.location.origin, window.location.pathname, id);
+  const blob = new Blob([eventIcs(event, { url, now: new Date() })], { type: "text/calendar;charset=utf-8" });
+  const href = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = href;
+  link.download = icsFileName(event);
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
 }
 
 /** The tab names the open event (deep links, Back/Forward and clicks alike). */
@@ -771,6 +791,11 @@ board.addEventListener("click", (event) => {
     closeDetail();
     return;
   }
+  const calendar = target.closest("[data-calendar-event]");
+  if (calendar) {
+    downloadCalendar(calendar.dataset.calendarEvent);
+    return;
+  }
   const share = target.closest("[data-share-event]");
   if (share) {
     shareEvent(share.dataset.shareEvent, share.nextElementSibling);
@@ -790,6 +815,7 @@ board.addEventListener("click", (event) => {
 });
 
 detailClose.addEventListener("click", () => closeDetail());
+detailCalendar.addEventListener("click", () => downloadCalendar(detailCalendar.dataset.calendarEvent));
 detailShare.addEventListener("click", () => shareEvent(detailShare.dataset.shareEvent, detailShareStatus));
 
 // A click on the backdrop lands on the dialog element itself; the sheet covers everything else.
