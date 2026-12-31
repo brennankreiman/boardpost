@@ -1,5 +1,6 @@
 import { internalErrorResponse } from "./errors.js";
 import { handleEvents } from "./events.js";
+import { handleBoardPage, handleRobots, handleSitemap } from "./meta.js";
 import { handleModeration } from "./moderation/index.js";
 import { routeRequest } from "./router.js";
 import { exportToR2, pruneIdempotencyKeys } from "./nightly.js";
@@ -12,6 +13,9 @@ export default {
         submissions: (req, workerEnv) => handleRequest(req, workerEnv),
         events: (req, workerEnv) => handleEvents(req, workerEnv),
         moderation: (req, workerEnv) => handleModeration(req, workerEnv),
+        page: (req, workerEnv) => handleBoardPage(req, workerEnv),
+        robots: (req) => handleRobots(req),
+        sitemap: (req, workerEnv) => handleSitemap(req, workerEnv),
       });
     } catch (err) {
       // Never Cloudflare's 1101 page: JSON 500 on /api, the site's error page elsewhere.

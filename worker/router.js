@@ -20,6 +20,9 @@ export const API_PREFIX = "/api/";
  *   submissions: (request: Request, env: object) => Promise<Response>,
  *   events?: (request: Request, env: object) => Promise<Response>,
  *   moderation?: (request: Request, env: object) => Promise<Response>,
+ *   page?: (request: Request, env: object) => Promise<Response>,
+ *   robots?: (request: Request, env: object) => Response,
+ *   sitemap?: (request: Request, env: object) => Promise<Response>,
  * }} handlers
  */
 export async function routeRequest(request, env, handlers) {
@@ -40,6 +43,13 @@ export async function routeRequest(request, env, handlers) {
   if (pathname.startsWith(API_PREFIX) || pathname === "/api") {
     return Response.json({ error: { code: "not_found", message: "Not found." } }, { status: 404 });
   }
+
+  // run_worker_first sends these here: `/` so /?event=<id> can carry that event's share tags,
+  // and robots.txt and sitemap.xml, which are generated (an asset miss would get the 404 page).
+  const read = request.method === "GET" || request.method === "HEAD";
+  if (pathname === "/" && read && handlers.page) return handlers.page(request, env);
+  if (pathname === "/robots.txt" && read && handlers.robots) return handlers.robots(request, env);
+  if (pathname === "/sitemap.xml" && read && handlers.sitemap) return handlers.sitemap(request, env);
 
   return env.ASSETS.fetch(request);
 }

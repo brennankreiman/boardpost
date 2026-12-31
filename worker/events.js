@@ -116,25 +116,38 @@ export async function handleEvents(request, env, { now = new Date() } = {}) {
  * malformed id) is the same 404, so the endpoint never reveals unpublished rows.
  */
 async function handleEvent(id, env) {
-  if (!EVENT_ID.test(id)) return notFound();
+  if (!isEventId(id)) return notFound();
   if (!env?.DB) {
     console.error(JSON.stringify({ message: "D1 binding DB is not configured" }));
     return errorResponse(503, "unavailable", "Events are not available right now.");
   }
-  let row;
+  let event;
   try {
-    row = await env.DB.prepare(`SELECT ${COLUMNS} FROM events WHERE id = ? AND board = 'events' AND status = 'published'`)
-      .bind(id)
-      .first();
+    event = await findPublishedEvent(env.DB, id);
   } catch (err) {
     console.error(JSON.stringify({ message: "failed to read event", error: err instanceof Error ? err.message : String(err) }));
     return errorResponse(503, "unavailable", "Events are not available right now.");
   }
-  if (!row) return notFound();
-  return new Response(JSON.stringify({ event: toEvent(row) }), {
+  if (!event) return notFound();
+  return new Response(JSON.stringify({ event }), {
     status: 200,
     headers: { "Content-Type": "application/json", "Cache-Control": EVENTS_CACHE_CONTROL },
   });
+}
+
+/** True for a well-formed event id ("evt-" plus lowercase letters, digits and hyphens). */
+export function isEventId(id) {
+  return typeof id === "string" && EVENT_ID.test(id);
+}
+
+/**
+ * One event in the public shape while it is published on the events board, else null. Shared by
+ * GET /api/events/:id and the share tags for /?event=<id> (worker/meta.js). D1 errors throw.
+ */
+export async function findPublishedEvent(db, id) {
+  if (!isEventId(id)) return null;
+  const row = await db.prepare(`SELECT ${COLUMNS} FROM events WHERE id = ? AND board = 'events' AND status = 'published'`).bind(id).first();
+  return row ? toEvent(row) : null;
 }
 
 function notFound() {

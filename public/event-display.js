@@ -6,7 +6,7 @@
  */
 
 export const CLOSES_SOON_DAYS = 14;
-export const SITE_TITLE = "boardpost — events board";
+export const SITE_TITLE = "boardpost: upcoming events, posted in one place";
 
 const DAY_MS = 86400000;
 
