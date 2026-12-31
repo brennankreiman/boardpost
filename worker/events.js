@@ -14,7 +14,10 @@ export const MAX_EVENTS = 1000;
 export const EVENTS_PATH = "/api/events";
 // Event ids: "evt-" plus lowercase letters, digits and hyphens (imported ids and evt-<8 hex>).
 const EVENT_ID = /^evt-[0-9a-z-]{1,40}$/;
-export const EVENTS_CACHE_CONTROL = "public, max-age=60, s-maxage=60";
+// Browsers revalidate every time (max-age=0); the edge keeps a copy for 60 s
+// (worker/edge-cache.js). So a publish or unpublish shows within about 60 s in total, not the
+// 120 s that browser and edge caches stacked would allow.
+export const EVENTS_CACHE_CONTROL = "public, max-age=0, s-maxage=60";
 
 // Matches the index events_board_status_date (board, status, event_date, name, id), so the
 // sort is read from the index (see test/events-endpoint.test.js).

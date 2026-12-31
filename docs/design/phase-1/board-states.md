@@ -18,7 +18,7 @@ The year files are frozen and stay in the repo, but the board no longer reads th
 | A1 | `200` body is `{ events, truncated }`. Events are today's shape plus `sport`, sorted by date, then name, then id. | Reads `events`; ignores unknown fields. |
 | A2 | Neither bound means `from` is today **in UTC**. Only `to` means no lower bound. | The board always sends its own `from` (the visitor's local today) for the default view, because local and UTC today differ around midnight. Only `to` set sends only `to`, matching `filterEvents`. |
 | A3 | Errors are `{ error: { code, message } }`: `400` (`invalid_board`, `invalid_sport`, `invalid_date`, `invalid_range`), `405`, `503` `unavailable`. | `400` means the board built a bad request: generic copy, `console.error` with the server message. Everything else non-2xx is ERROR. |
-| A4 | `Cache-Control: public, max-age=60, s-maxage=60`. | A newly published event can take up to a minute to appear. |
+| A4 | `Cache-Control: public, max-age=0, s-maxage=60` (edge-cached 60 s). | A newly published event can take up to a minute to appear. |
 | A5 | At most 1000 rows; more sets `truncated: true`. | A status notice (section 4). No paging. Today's data is 14 rows. |
 | A6 | `from > to` returns `400 invalid_range`. | The board never sends it (3.6). |
 

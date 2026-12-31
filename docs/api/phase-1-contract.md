@@ -77,7 +77,7 @@ Shared ticketing hosts (BikeReg, Eventbrite, RunSignup, and so on) only match un
 
 - **`GET /api/events`:**
   - Returns `{events, truncated}`. Bounds are inclusive. Only `to` means no lower bound. Neither bound means `from` is today (UTC).
-  - Sorted by date, then name, then id. Capped at 1000 rows. `Cache-Control: public, max-age=60, s-maxage=60`.
+  - Sorted by date, then name, then id. Capped at 1000 rows. `Cache-Control: public, max-age=0, s-maxage=60`.
   - The event object is today's shape plus `sport`. Unknown fields are ignored by the board.
 - **`POST /api/submissions`:**
   - The same validation as today, plus `sport`. The response stays `{ok: true}` with 201.

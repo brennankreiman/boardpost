@@ -100,6 +100,19 @@ describe("security headers", () => {
     }
   });
 
+  it("error responses from the top-level catch get the set too (JSON 500 and the error page)", async (t) => {
+    t.mock.method(console, "error", () => {});
+    const boom = () => {
+      throw new Error("boom");
+    };
+    const api = await worker.fetch(new Request(`${host}/api/events`), { get DB() { return boom(); }, ASSETS: {} }, { waitUntil() {} });
+    const page = await worker.fetch(new Request(`${host}/missing`), { ASSETS: { fetch: boom } }, { waitUntil() {} });
+    for (const res of [api, page]) {
+      assert.equal(res.status, 500);
+      for (const [name, value] of Object.entries(SECURITY_HEADERS)) assert.equal(res.headers.get(name), value, name);
+    }
+  });
+
   it("withSecurityHeaders copies a response whose headers are immutable (as from caches.match or Response.redirect)", () => {
     const frozen = Response.redirect("https://board.example/", 302);
     const out = withSecurityHeaders(frozen);
@@ -152,7 +165,7 @@ function memoryCache() {
 
 describe("edge cache for GET /api/events", () => {
   const fresh = (body = "{}") =>
-    new Response(body, { status: 200, headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=60, s-maxage=60" } });
+    new Response(body, { status: 200, headers: { "Content-Type": "application/json", "Cache-Control": "public, max-age=0, s-maxage=60" } });
 
   it("keys by the URL with sorted query parameters", () => {
     assert.equal(cacheKey(`${host}/api/events?to=2027-02-01&board=events&from=2027-01-01#x`), `${host}/api/events?board=events&from=2027-01-01&to=2027-02-01`);
