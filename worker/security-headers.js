@@ -6,7 +6,7 @@
  */
 
 // What the site loads: its own files, inline <style> in the 404 and error pages, data: images
-// (the 404 page's grain and icon), and the Cloudflare Web Analytics beacon if it is turned on.
+// (the 404 page's inline icon), and the Cloudflare Web Analytics beacon if it is turned on.
 // frame-ancestors 'self' keeps same-origin iframes (narrow-width QA) working.
 export const CONTENT_SECURITY_POLICY = [
   "default-src 'self'",
