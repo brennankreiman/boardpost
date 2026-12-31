@@ -101,10 +101,10 @@ Screenshots of each state were also checked by eye.
 | Submit success: "Submitted for review…" | Fits | Fits |
 | 404 page | Fits | Fits |
 
-Minor notes, neither blocking:
+Minor notes from this pass, both fixed in #61:
 
-1. The event name placeholder, "e.g. Spring Community Classic", is cut off at both widths. The text needs 228px; the field's text area is 215px at 360 and 175px at 320. Only the placeholder is affected, not typed text.
-2. At 320 the "Submit for review" button wraps onto two lines. It is still readable and fits.
+1. The event name placeholder was cut off at both widths. It is now "e.g. Spring Classic", which needs 136px against 175px of room at 320 and 215px at 360.
+2. At 320 the "Submit for review" button wrapped onto two lines. Below 360px, Cancel and "Submit for review" now stack full width, each on one line.
 
 # VoiceOver script (about 10 minutes)
 
