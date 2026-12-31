@@ -6,14 +6,20 @@ import { submissionDateIssues } from "./lib/validate-submission.js";
 import { dateFieldErrors, responseIssues } from "./form-errors.js";
 import { eventIcs, icsFileName } from "./calendar.js";
 import {
+  categoryKey,
   documentTitle,
   eventShareUrl,
   groupByMonth,
+  legendCategories,
   monthHeadingId,
   monthStrip,
+  monthStripHtml,
   monthSummary,
+  monthTimeline,
   registerLink,
   registrationStatus,
+  rowEventDate,
+  rowShortDate,
 } from "./event-display.js";
 import {
   COPY,
@@ -168,12 +174,53 @@ function deadlineBadge(iso) {
   return "";
 }
 
-/** Register link; once the register-by date has passed, an "Event page" link to the same URL. */
-function registerHtml(event) {
+/**
+ * Register link; once the register-by date has passed, an "Event page" link to the same URL.
+ * The detail uses buttons; list rows use a quieter ink text link (`row: true`).
+ */
+function registerHtml(event, { row = false } = {}) {
   const href = httpUrl(event.registrationUrl);
   if (!href) return "";
-  const { label, className } = registerLink(regStatus(event.registrationDeadline));
-  return `<a class="${className}" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+  const status = regStatus(event.registrationDeadline);
+  const { label, className } = registerLink(status);
+  const cls = row ? `row-link${status === "closed" ? " is-secondary" : ""}` : className;
+  return `<a class="${cls}" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${label}</a>`;
+}
+
+/**
+ * The event's month as a strip of day cells: a block on the event day, coloured by category,
+ * and a thin tick on the register-by day when it falls in the same month (drawn on top, so a
+ * same-day deadline still shows). Decorative: the same facts are written out in the row, so
+ * screen readers skip it.
+ */
+function timelineHtml(event) {
+  const { days, eventDay, deadlineDay } = monthTimeline(event);
+  const tick = deadlineDay ? `<span class="timeline-deadline" data-at="${deadlineDay}"></span>` : "";
+  return `<div class="timeline" data-days="${days}" aria-hidden="true"><span class="timeline-day" data-category="${categoryKey(event.category)}" data-at="${eventDay}"></span>${tick}</div>`;
+}
+
+/** Day labels over a month's timelines (1, 8, 15, 22, 29), in the timeline column. Wide screens only. */
+function monthAxisHtml(group) {
+  const { days } = monthTimeline(group.events[0]);
+  const labels = [1, 8, 15, 22, 29]
+    .filter((day) => day <= days)
+    .map((day) => {
+      const iso = `${group.key}-${String(day).padStart(2, "0")}`;
+      return `<span data-at="${day}">${escapeHtml(rowShortDate(iso, iso))}</span>`;
+    })
+    .join("");
+  return `<div class="month-axis" aria-hidden="true"><span></span><div class="month-axis-days" data-days="${days}">${labels}</div></div>`;
+}
+
+/** Colour key for the timelines. Decorative like them: each row names its category in text. */
+function legendHtml(events) {
+  const items = legendCategories(events)
+    .map(
+      (category) =>
+        `<li><span class="legend-swatch" data-category="${categoryKey(category)}"></span>${escapeHtml(category)}</li>`
+    )
+    .join("");
+  return `<ul class="timeline-legend" aria-hidden="true">${items}<li><span class="legend-tick"></span>Register-by date</li></ul>`;
 }
 
 function shareButtonHtml(id) {
@@ -296,10 +343,9 @@ function renderError(kind) {
 function renderSkeleton() {
   const row = `
     <div class="event-row is-skeleton" aria-hidden="true">
-      <div class="event-main"><span class="skeleton-bar is-wide"></span><span class="skeleton-bar is-pill"></span></div>
-      <div><span class="skeleton-bar"></span></div>
-      <div><span class="skeleton-bar"></span></div>
-      <div><span class="skeleton-bar"></span></div>
+      <div class="event-main"><span class="skeleton-bar is-wide"></span><span class="skeleton-bar"></span></div>
+      <div class="timeline"></div>
+      <div class="event-when"><span class="skeleton-bar"></span></div>
       <div class="event-actions"></div>
     </div>`;
   board.innerHTML = row.repeat(3);
@@ -317,10 +363,6 @@ function renderEvents(events) {
   const rowOpen = currentTreatment() === "row";
 
   const rowHtml = (event) => {
-      const location = event.location
-        ? `<p class="event-location">${escapeHtml(event.location)}</p>`
-        : "";
-      const registerBtn = registerHtml(event);
       const expanded = rowOpen && event.id === openEventId;
       // The name button is the keyboard path into the detail. A row click is a mouse shortcut.
       const nameAttrs = desktop
@@ -329,28 +371,26 @@ function renderEvents(events) {
             expanded ? ` aria-controls="${escapeHtml(detailPanelId(event.id))}"` : ""
           }`;
 
+      const status = regStatus(event.registrationDeadline);
+      const sub = [event.category, event.location].filter(Boolean).map(escapeHtml).join(" · ");
+      const deadline = event.registrationDeadline
+        ? `Register by <span class="event-deadline-date">${escapeHtml(rowShortDate(event.registrationDeadline, event.eventDate))}</span> · `
+        : "";
+
       return `
         <article class="event-row${expanded ? " is-expanded" : ""}" data-event-id="${escapeHtml(event.id)}">
           <div class="event-main">
             <p class="event-name"><button type="button" class="event-name-btn" data-event-id="${escapeHtml(event.id)}"${nameAttrs}>${escapeHtml(event.name)}</button></p>
-            ${location}
-            <span class="category-pill">${escapeHtml(event.category)}</span>
+            <p class="event-sub">${sub}</p>
           </div>
-          <div>
-            <span class="meta-label">Event date</span>
-            <div class="meta-value">${formatDate(event.eventDate)}</div>
-          </div>
-          <div class="${deadlineClass(event.registrationDeadline)}">
-            <span class="meta-label">Register by</span>
-            <div class="meta-value">${formatDate(event.registrationDeadline)}</div>
-            ${deadlineBadge(event.registrationDeadline)}
-          </div>
-          <div>
-            <span class="meta-label">Cost</span>
-            <div class="meta-value">${escapeHtml(event.cost)}</div>
+          ${timelineHtml(event)}
+          <div class="event-when">
+            <p class="event-date">${escapeHtml(rowEventDate(event.eventDate))}</p>
+            <p class="event-terms ${deadlineClass(event.registrationDeadline)}">${deadline}<span class="event-cost">${escapeHtml(event.cost)}</span></p>
+            ${status === "open" ? "" : deadlineBadge(event.registrationDeadline)}
           </div>
           <div class="event-actions">
-            ${registerBtn}
+            ${registerHtml(event, { row: true })}
           </div>
           ${expanded ? detailBlock(event) : ""}
         </article>
@@ -360,36 +400,41 @@ function renderEvents(events) {
   // Month strip, then a serif heading and a one-line summary per month (the list is sorted).
   const today = todayISODate();
   board.innerHTML =
-    monthStripHtml(events) +
+    stripHtml(events) +
+    legendHtml(events) +
     groupByMonth(events)
       .map(
         (group) => `
           <h2 class="month-heading" id="${monthHeadingId(group.key)}" tabindex="-1">${escapeHtml(group.label)}</h2>
           <p class="month-lede">${escapeHtml(monthSummary(group.events, today))}</p>
+          ${monthAxisHtml(group)}
           ${group.events.map(rowHtml).join("")}`
       )
       .join("");
+  placeTimelines(board);
 }
 
-// The month the strip shows as selected; it follows the visitor's last jump.
+/**
+ * Timeline marks are positioned by --days and --at. They're set through the CSSOM, not style
+ * attributes, so the markup stays within a CSP without 'unsafe-inline' styles.
+ */
+function placeTimelines(root) {
+  for (const el of root.querySelectorAll("[data-days]")) el.style.setProperty("--days", el.dataset.days);
+  for (const el of root.querySelectorAll("[data-at]")) el.style.setProperty("--at", el.dataset.at);
+}
+
+// The month the strip shows as selected: none until the visitor picks one, then their last jump
+// (cleared if a filter leaves that month empty).
 let selectedMonth = null;
 
-/** Strip of months with counts. Each month with events jumps to its heading; empty ones don't. */
-function monthStripHtml(events) {
+function stripFragment(html) {
+  return document.createRange().createContextualFragment(html);
+}
+
+function stripHtml(events) {
   const cells = monthStrip(events);
-  if (cells.length < 2) return "";
-  if (!cells.some((cell) => cell.key === selectedMonth && cell.count)) {
-    selectedMonth = cells.find((cell) => cell.count)?.key ?? null;
-  }
-  const items = cells
-    .map((cell) => {
-      const count = cell.count ? `${cell.count} ${cell.count === 1 ? "event" : "events"}` : "none yet";
-      const inner = `<span class="month-cell-year">${cell.year}</span><span class="month-cell-name">${cell.short}</span><span class="month-cell-count">${count}</span>`;
-      if (!cell.count) return `<li><span class="month-cell is-empty">${inner}</span></li>`;
-      return `<li><button type="button" class="month-cell" data-month="${cell.key}" aria-label="${escapeHtml(`${cell.label}, ${count}`)}" aria-current="${cell.key === selectedMonth}">${inner}</button></li>`;
-    })
-    .join("");
-  return `<nav class="month-strip" aria-label="Jump to a month"><ul>${items}</ul></nav>`;
+  if (!cells.some((cell) => cell.key === selectedMonth && cell.count)) selectedMonth = null;
+  return monthStripHtml(cells, selectedMonth);
 }
 
 /** Scroll to a month's heading and move focus there, so keyboard and screen-reader users land too. */
@@ -397,9 +442,8 @@ function jumpToMonth(key) {
   const heading = document.getElementById(monthHeadingId(key));
   if (!heading) return;
   selectedMonth = key;
-  for (const cell of board.querySelectorAll(".month-cell[data-month]")) {
-    cell.setAttribute("aria-current", String(cell.dataset.month === key));
-  }
+  // Redraw the strip from the same markup function, so aria-current moves to the picked month.
+  board.querySelector(".month-strip")?.replaceWith(stripFragment(stripHtml(visibleEvents)));
   const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   heading.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" });
   heading.focus({ preventScroll: true });

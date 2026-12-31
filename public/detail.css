@@ -9,16 +9,11 @@
   cursor: pointer;
 }
 
-.event-row.is-expanded {
-  background: rgba(255, 255, 255, 0.9);
-  border-color: rgba(31, 42, 24, 0.28);
-}
-
+.event-row.is-expanded,
 .event-row.is-expanded:hover {
-  transform: none;
+  background: var(--color-surface);
 }
 
-.event-row.is-expanded .event-location,
 .event-row.is-expanded > :not(.event-main):not(.event-detail) {
   display: none;
 }

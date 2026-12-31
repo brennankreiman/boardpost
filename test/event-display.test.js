@@ -1,17 +1,24 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { CATEGORIES } from "../public/lib/categories.js";
 import {
   SITE_TITLE,
+  categoryKey,
   documentTitle,
   eventShareUrl,
   groupByMonth,
+  legendCategories,
   monthHeadingId,
   monthLabel,
   monthStrip,
+  monthStripHtml,
   monthSummary,
+  monthTimeline,
   registerLink,
   registrationStatus,
+  rowEventDate,
+  rowShortDate,
 } from "../public/event-display.js";
 
 describe("registrationStatus", () => {
@@ -117,22 +124,73 @@ describe("monthStrip", () => {
 
 describe("monthSummary", () => {
   const today = "2026-12-31";
+  const ev = (registrationDeadline, eventDate = "2027-04-25") => ({ eventDate, registrationDeadline });
 
   it("counts the month and names the next register-by date that hasn't passed", () => {
-    const events = [
-      { registrationDeadline: "2027-04-10" },
-      { registrationDeadline: "2027-04-01" },
-      { registrationDeadline: "2026-12-29" },
-    ];
+    const events = [ev("2027-04-10"), ev("2027-04-01"), ev("2026-12-29")];
     assert.equal(monthSummary(events, today), "3 events. Next to close: Apr 1.");
   });
 
-  it("counts today's deadline as still open", () => {
-    assert.equal(monthSummary([{ registrationDeadline: today }], today), "1 event. Next to close: Dec 31.");
+  it("counts today's deadline as still open, and gives the year when it differs from the month's", () => {
+    assert.equal(monthSummary([ev(today, "2027-08-28")], today), "1 event. Next to close: Dec 31, 2026.");
+    assert.equal(monthSummary([ev(today, "2026-12-31")], today), "1 event. Next to close: Dec 31.");
   });
 
   it("says so when every deadline has passed", () => {
-    assert.equal(monthSummary([{ registrationDeadline: "2026-12-29" }], today), "1 event. Registration has closed.");
+    assert.equal(monthSummary([ev("2026-12-29")], today), "1 event. Registration has closed.");
+  });
+});
+
+describe("monthStripHtml", () => {
+  const ev = (eventDate) => ({ eventDate, registrationDeadline: eventDate });
+  const cells = monthStrip([ev("2027-01-31"), ev("2027-03-22"), ev("2027-03-29")]);
+  const buttons = (html) => [...html.matchAll(/<button [^>]*data-month="([^"]+)"[^>]*>/g)];
+
+  it("is hidden with fewer than two months", () => {
+    assert.equal(monthStripHtml([]), "");
+    assert.equal(monthStripHtml(monthStrip([ev("2027-04-18"), ev("2027-04-25")])), "");
+  });
+
+  it("makes months with events buttons and empty months plain text", () => {
+    const html = monthStripHtml(cells);
+    assert.match(html, /^<nav class="month-strip" aria-label="Jump to a month"><ul>/);
+    assert.deepEqual(buttons(html).map((m) => m[1]), ["2027-01", "2027-03"]);
+    assert.match(html, /<span class="month-cell is-empty">[^]*?Feb[^]*?none yet/);
+    assert.doesNotMatch(html, /data-month="2027-02"/);
+    assert.match(html, /aria-label="March 2027, 2 events"/);
+    assert.match(html, /aria-label="January 2027, 1 event"/);
+  });
+
+  it("marks no month current until one is picked, then only the picked one", () => {
+    assert.doesNotMatch(monthStripHtml(cells), /aria-current/);
+    const picked = monthStripHtml(cells, "2027-03");
+    assert.deepEqual(
+      buttons(picked).filter((m) => m[0].includes('aria-current="true"')).map((m) => m[1]),
+      ["2027-03"]
+    );
+    assert.equal(picked.match(/aria-current/g).length, 1);
+    const moved = monthStripHtml(cells, "2027-01");
+    assert.deepEqual(
+      buttons(moved).filter((m) => m[0].includes('aria-current="true"')).map((m) => m[1]),
+      ["2027-01"]
+    );
+  });
+
+  it("never marks an empty month current", () => {
+    assert.doesNotMatch(monthStripHtml(cells, "2027-02"), /aria-current/);
+  });
+});
+
+describe("month strip wiring in app.js", () => {
+  const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+
+  it("renders through monthStripHtml, and a jump redraws it with the picked month", () => {
+    assert.match(app, /let selectedMonth = null;/);
+    assert.match(app, /return monthStripHtml\(cells, selectedMonth\);/);
+    const jump = app.slice(app.indexOf("function jumpToMonth("), app.indexOf("\n}\n", app.indexOf("function jumpToMonth(")));
+    assert.match(jump, /selectedMonth = key;/);
+    assert.match(jump, /replaceWith\(stripFragment\(stripHtml\(visibleEvents\)\)\)/);
+    assert.match(jump, /heading\.focus\(/);
   });
 });
 
@@ -163,12 +221,78 @@ describe("registerLink", () => {
       return app.slice(start, app.indexOf("\n}\n", start));
     };
     // Rows and the inline detail both render through registerHtml.
-    assert.match(body("registerHtml"), /registerLink\(regStatus\(event\.registrationDeadline\)\)/);
-    assert.match(body("registerHtml"), /class="\$\{className\}"[^`]*>\$\{label\}<\/a>/);
+    const register = body("registerHtml");
+    assert.match(register, /const status = regStatus\(event\.registrationDeadline\);/);
+    assert.match(register, /registerLink\(status\)/);
+    // Rows use a text link, secondary once closed; the detail uses registerLink's button class.
+    assert.match(register, /row \? `row-link\$\{status === "closed" \? " is-secondary" : ""\}` : className/);
+    assert.match(register, /class="\$\{cls\}"[^`]*>\$\{label\}<\/a>/);
     // The dialog is reused, so each open must reset both the label and the class.
     const detail = body("populateDetail");
     assert.match(detail, /const registerAction = registerLink\(status\);/);
     assert.match(detail, /detailRegister\.className = registerAction\.className;/);
     assert.match(detail, /detailRegister\.textContent = registerAction\.label;/);
+  });
+});
+
+describe("schedule rows", () => {
+  it("writes the event day with its weekday, and the year only when it differs", () => {
+    assert.equal(rowEventDate("2027-04-18"), "Sun, Apr 18");
+    assert.equal(rowShortDate("2027-04-01", "2027-04-18"), "Apr 1");
+    assert.equal(rowShortDate("2026-12-29", "2027-01-31"), "Dec 29, 2026");
+  });
+
+  it("gives each category a CSS-safe colour key, with a fallback", () => {
+    assert.equal(categoryKey("Cycle Messenger"), "cycle-messenger");
+    assert.equal(categoryKey("MTB"), "mtb");
+    assert.equal(categoryKey(""), "other");
+    assert.equal(categoryKey(undefined), "other");
+    assert.equal(categoryKey('"><script>'), "script");
+  });
+
+  it("places the event day, and the register-by tick only when it is in the same month", () => {
+    assert.deepEqual(monthTimeline({ eventDate: "2027-04-18", registrationDeadline: "2027-04-01" }), {
+      days: 30,
+      eventDay: 18,
+      deadlineDay: 1,
+    });
+    assert.deepEqual(monthTimeline({ eventDate: "2027-05-02", registrationDeadline: "2027-04-20" }), {
+      days: 31,
+      eventDay: 2,
+      deadlineDay: null,
+    });
+    assert.equal(monthTimeline({ eventDate: "2027-02-13", registrationDeadline: "2027-02-13" }).days, 28);
+    assert.equal(monthTimeline({ eventDate: "2028-02-10" }).days, 29);
+    assert.equal(monthTimeline({ eventDate: "2028-02-10" }).deadlineDay, null);
+  });
+
+  it("lists the legend's categories once each, A to Z", () => {
+    const events = [{ category: "Road" }, { category: "Gravel" }, { category: "Road" }, { category: "Alleycat" }];
+    assert.deepEqual(legendCategories(events), ["Alleycat", "Gravel", "Road"]);
+  });
+
+  it("has a colour for every category, each at least 3:1 on the paper and the row hover", () => {
+    const css = readFileSync(new URL("../public/styles.css", import.meta.url), "utf8");
+    const hex = (name) => css.match(new RegExp(`--${name}:\\s*(#[0-9a-f]{6})`, "i"))?.[1];
+    const lum = (h) => {
+      const [r, g, b] = [1, 3, 5].map((i) => {
+        const c = parseInt(h.slice(i, i + 2), 16) / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+    };
+    const ratio = (a, b) => {
+      const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+      return (hi + 0.05) / (lo + 0.05);
+    };
+    const backgrounds = [hex("color-bg"), hex("color-bg-alt")];
+    for (const category of CATEGORIES) {
+      const colour = hex(`cat-${categoryKey(category)}`);
+      assert.ok(colour, `no colour for ${category}`);
+      if (categoryKey(category) !== "other") {
+        assert.ok(css.includes(`[data-category="${categoryKey(category)}"]`), `no colour rule for ${category}`);
+      }
+      for (const bg of backgrounds) assert.ok(ratio(colour, bg) >= 3, `${category} ${colour} on ${bg}`);
+    }
   });
 });

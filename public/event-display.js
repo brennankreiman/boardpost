@@ -93,8 +93,28 @@ export function monthStrip(events, max = MONTH_STRIP_MAX) {
 }
 
 /**
+ * The month strip's markup. Hidden (empty string) with fewer than two months. Months with events
+ * are buttons that jump to their heading; empty months are plain text. Only the `selected` month
+ * carries aria-current, and none does until the visitor picks one.
+ */
+export function monthStripHtml(cells, selected = null) {
+  if (cells.length < 2) return "";
+  const items = cells
+    .map((cell) => {
+      const count = cell.count ? `${cell.count} ${cell.count === 1 ? "event" : "events"}` : "none yet";
+      const inner = `<span class="month-cell-year">${cell.year}</span><span class="month-cell-name">${cell.short}</span><span class="month-cell-count">${count}</span>`;
+      if (!cell.count) return `<li><span class="month-cell is-empty">${inner}</span></li>`;
+      const current = cell.key === selected ? ` aria-current="true"` : "";
+      return `<li><button type="button" class="month-cell" data-month="${cell.key}" aria-label="${cell.label}, ${count}"${current}>${inner}</button></li>`;
+    })
+    .join("");
+  return `<nav class="month-strip" aria-label="Jump to a month"><ul>${items}</ul></nav>`;
+}
+
+/**
  * The line under a month heading: "2 events. Next to close: Apr 1." The next deadline is the
- * earliest register-by date that hasn't passed (today, local, still counts).
+ * earliest register-by date that hasn't passed (today, local, still counts). It gets its year
+ * when that differs from the month's ("Next to close: Dec 31, 2026." under August 2027).
  */
 export function monthSummary(events, today) {
   const count = `${events.length} ${events.length === 1 ? "event" : "events"}.`;
@@ -102,13 +122,64 @@ export function monthSummary(events, today) {
     .map((event) => event.registrationDeadline)
     .filter((deadline) => deadline && deadline >= today)
     .sort();
-  if (open.length) return `${count} Next to close: ${dayFmt.format(new Date(utcDay(open[0])))}.`;
+  if (open.length) return `${count} Next to close: ${rowShortDate(open[0], events[0].eventDate)}.`;
   return `${count} Registration has closed.`;
 }
 
 /** The id of a month's heading, for the strip's jump links. */
 export function monthHeadingId(key) {
   return `month-${key}`;
+}
+
+const weekdayFmt = new Intl.DateTimeFormat("en-US", {
+  weekday: "short",
+  month: "short",
+  day: "numeric",
+  timeZone: "UTC",
+});
+const dayYearFmt = new Intl.DateTimeFormat("en-US", {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+/** "Sun, Apr 18": the event day on a row (the month heading above it carries the year). */
+export function rowEventDate(iso) {
+  return weekdayFmt.format(new Date(utcDay(iso)));
+}
+
+/** "Apr 1", or "Dec 29, 2026" when the date falls in a different year from `refIso`. */
+export function rowShortDate(iso, refIso) {
+  const date = new Date(utcDay(iso));
+  return String(iso).slice(0, 4) === String(refIso).slice(0, 4) ? dayFmt.format(date) : dayYearFmt.format(date);
+}
+
+/** A CSS-safe key for a category ("Cycle Messenger" -> "cycle-messenger"), for its colour. */
+export function categoryKey(category) {
+  return (
+    String(category ?? "")
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-|-$/g, "") || "other"
+  );
+}
+
+/**
+ * Where an event sits on its month's timeline (rows are grouped by event month): the days in
+ * that month, the event day, and the register-by day if it falls in the same month (else null).
+ */
+export function monthTimeline(event) {
+  const [y, m, d] = event.eventDate.split("-").map(Number);
+  const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  const deadline = event.registrationDeadline;
+  const deadlineDay = deadline && deadline.slice(0, 7) === event.eventDate.slice(0, 7) ? Number(deadline.slice(8, 10)) : null;
+  return { days, eventDay: d, deadlineDay };
+}
+
+/** The categories in a list, A to Z, for the timeline legend. */
+export function legendCategories(events) {
+  return [...new Set(events.map((event) => event.category).filter(Boolean))].sort((a, b) => a.localeCompare(b));
 }
 
 /** The link to share for an event: this page with only `?event=<id>`. */
