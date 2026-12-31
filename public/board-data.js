@@ -26,7 +26,8 @@ export const COPY = Object.freeze({
   timeoutText: "The board is taking too long to load. Try again in a moment.",
   refreshErrorText: "Couldn't update for these dates.",
   rangeError: "End date must be on or after the start date.",
-  deepLinkMissing: "That event isn't on the board. It may have passed or been removed.",
+  deepLinkMissing: "That event isn't on the board. It may have been removed.",
+  deepLinkError: "Couldn't load that event. Try the link again in a moment.",
   truncated: "Showing the first 1,000 events. Narrow the dates to see the rest.",
 });
 
@@ -78,6 +79,27 @@ export function readEventsResponse(status, body) {
     throw new BoardLoadError("bad_body", `GET ${EVENTS_URL}: unexpected body`, status);
   }
   return { events: body.events, truncated: body.truncated === true };
+}
+
+/** GET /api/events/:id for a deep link outside the fetched range (past events included). */
+export function eventUrl(id) {
+  return `${EVENTS_URL}/${encodeURIComponent(id)}`;
+}
+
+/**
+ * The event from a GET /api/events/:id response, null for 404 (not published, or unknown),
+ * or a thrown BoardLoadError for anything else.
+ */
+export function readEventResponse(status, body) {
+  if (status === 404) return null;
+  if (status < 200 || status >= 300) {
+    throw new BoardLoadError("http", `GET ${EVENTS_URL}/:id: HTTP ${status}`, status);
+  }
+  const event = body?.event;
+  if (!event || typeof event !== "object" || typeof event.id !== "string") {
+    throw new BoardLoadError("bad_body", `GET ${EVENTS_URL}/:id: unexpected body`, status);
+  }
+  return event;
 }
 
 /** Which ERROR copy to show. Offline wins over timeout. */

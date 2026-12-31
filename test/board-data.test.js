@@ -11,6 +11,8 @@ import {
   queryRange,
   readEventsResponse,
   resultCountText,
+  eventUrl,
+  readEventResponse,
 } from "../public/board-data.js";
 
 const today = "2026-12-22";
@@ -134,5 +136,20 @@ describe("resultCountText", () => {
     assert.equal(resultCountText(1), "1 event");
     assert.equal(resultCountText(0), "0 events");
     assert.equal(resultCountText(14), "14 events");
+  });
+});
+
+describe("deep-link lookup (GET /api/events/:id)", () => {
+  it("asks for the id under api/events, encoded", () => {
+    assert.equal(eventUrl("evt-0fefa948"), "api/events/evt-0fefa948");
+    assert.equal(eventUrl("a/b?c"), "api/events/a%2Fb%3Fc");
+  });
+
+  it("returns the event on 200, null on 404, and throws otherwise", () => {
+    const event = { id: "evt-1", name: "Past race", eventDate: "2026-06-01" };
+    assert.deepEqual(readEventResponse(200, { event }), event);
+    assert.equal(readEventResponse(404, { error: { code: "not_found" } }), null);
+    assert.throws(() => readEventResponse(503, { error: { code: "unavailable" } }), { reason: "http" });
+    assert.throws(() => readEventResponse(200, { events: [] }), { reason: "bad_body" });
   });
 });
