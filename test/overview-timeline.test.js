@@ -180,4 +180,24 @@ describe("overview wiring in app.js", () => {
     assert.match(app, /if \(bar && event\.pointerType === "mouse"\) showOverviewCard\(bar\);/);
     assert.match(app, /<div class="overview-card" aria-hidden="true" hidden><\/div>/);
   });
+
+  it("scrolls a focused month label into view, clear of the fade, and drops the fade at the end", () => {
+    assert.match(app, /addEventListener\("focusin"[^]*?closest\("\.overview-month"\)[^]*?scrollIntoView\(\{ inline: "nearest", block: "nearest" \}\)/);
+    const css = readFileSync(new URL("../public/styles.css", import.meta.url), "utf8");
+    assert.match(css, /\.overview-scroll \{[^}]*scroll-padding-inline: 0 2rem;/);
+    assert.match(css, /\.overview\.is-scrollable:not\(\.is-at-end\)::after/);
+    assert.match(body("updateOverviewFade"), /classList\.toggle\("is-at-end"/);
+  });
+
+  it("clears the row highlight after two seconds", () => {
+    assert.match(body("jumpToEvent"), /targetTimer = setTimeout\(\(\) => row\.classList\.remove\("is-target"\), 2000\);/);
+  });
+
+  it("draws Track outlined in the bar, the row track and the legend", () => {
+    const css = readFileSync(new URL("../public/styles.css", import.meta.url), "utf8");
+    assert.match(
+      css,
+      /\.overview-bar\[data-category="track"\],\s*\.timeline-day\[data-category="track"\],\s*\.legend-swatch\[data-category="track"\] \{\s*background: var\(--color-bg\);\s*box-shadow: inset 0 0 0 2\.5px var\(--cat\);/
+    );
+  });
 });

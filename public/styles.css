@@ -615,6 +615,7 @@ main {
 .overview-scroll {
   overflow-x: auto;
   overscroll-behavior-x: contain;
+  scroll-padding-inline: 0 2rem;
   scrollbar-width: thin;
 }
 
@@ -736,7 +737,7 @@ button.overview-month:hover {
 }
 
 /* Phones: the line scrolls sideways; a fade on the right edge says there's more. */
-.overview.is-scrollable::after {
+.overview.is-scrollable:not(.is-at-end)::after {
   content: "";
   position: absolute;
   top: 0;

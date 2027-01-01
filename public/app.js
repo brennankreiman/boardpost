@@ -464,7 +464,14 @@ function drawOverview() {
   for (const el of canvas.querySelectorAll("[data-lane]")) el.style.setProperty("--lane", el.dataset.lane);
   for (const el of canvas.querySelectorAll("[data-lanes]")) el.style.setProperty("--lanes", el.dataset.lanes);
   nav.classList.toggle("is-scrollable", layout.width > scroller.clientWidth + 1);
+  scroller.onscroll = () => updateOverviewFade(nav, scroller);
+  updateOverviewFade(nav, scroller);
   hideOverviewCard();
+}
+
+/** The right-edge fade means "more this way", so it goes once the line is scrolled to the end. */
+function updateOverviewFade(nav, scroller) {
+  nav.classList.toggle("is-at-end", scroller.scrollLeft + scroller.clientWidth >= scroller.scrollWidth - 1);
 }
 
 /** A tap or click on a bar: scroll to the event's row, focus its name, and highlight it briefly. */
@@ -1047,6 +1054,13 @@ dialog.addEventListener("close", () => {
   const target = formOpener?.isConnected ? formOpener : openFormBtn;
   formOpener = null;
   target.focus();
+});
+
+// A month label reached with Tab may be half off the scrolled line: bring it fully into view
+// (scroll-padding keeps it clear of the fade).
+board.addEventListener("focusin", (event) => {
+  const label = event.target instanceof Element ? event.target.closest(".overview-month") : null;
+  if (label) label.scrollIntoView({ inline: "nearest", block: "nearest" });
 });
 
 board.addEventListener("pointerover", (event) => {
