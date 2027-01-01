@@ -35,7 +35,7 @@
   "assets": {
     "directory": "./public",
     "binding": "ASSETS",
-    "run_worker_first": ["/", "/robots.txt", "/sitemap.xml", "/api", "/api/*"],
+    "run_worker_first": ["/", "/robots.txt", "/sitemap.xml", "/api", "/api/*", "/admin*"],
     "html_handling": "auto-trailing-slash",
     "not_found_handling": "404-page"
   },
@@ -45,7 +45,11 @@
     "GITHUB_REPO": "boardpost",
     "ALLOWED_ORIGINS": "http://localhost:8787,http://127.0.0.1:8787",
     // Core kill switch for bot publishing (D-3 item 8). Only the product owner changes it.
-    "BOT_PUBLISH_ENABLED": "false"
+    "BOT_PUBLISH_ENABLED": "false",
+    // Admin sign-in (Cloudflare Access). Empty locally: /admin* refuses every request.
+    "ACCESS_TEAM_DOMAIN": "",
+    "ACCESS_AUD": "",
+    "ADMIN_EMAILS": ""
   },
   "secrets": {
     "required": ["GITHUB_TOKEN"]
@@ -75,7 +79,7 @@
       "assets": {
         "directory": "./public",
         "binding": "ASSETS",
-        "run_worker_first": ["/", "/robots.txt", "/sitemap.xml", "/api", "/api/*"],
+        "run_worker_first": ["/", "/robots.txt", "/sitemap.xml", "/api", "/api/*", "/admin*"],
         "html_handling": "auto-trailing-slash",
         "not_found_handling": "404-page"
       },
@@ -89,7 +93,14 @@
         // Browsers send Origin on same-origin POSTs too, so each env lists its own origin.
         "ALLOWED_ORIGINS": "https://staging.boardpost.app",
         // Core kill switch for bot publishing (D-3 item 8). Only the product owner changes it.
-        "BOT_PUBLISH_ENABLED": "false"
+        "BOT_PUBLISH_ENABLED": "false",
+        // Admin sign-in (Cloudflare Access; worker/admin/access.js). Not secrets: the team domain
+        // (<team>.cloudflareaccess.com) and the Access application's audience tag. Empty means
+        // not set up, and /admin* and /api/admin/* refuse everyone. ADMIN_EMAILS (comma-separated)
+        // is an optional second check on top of the Access policy.
+        "ACCESS_TEAM_DOMAIN": "",
+        "ACCESS_AUD": "",
+        "ADMIN_EMAILS": ""
       },
       "secrets": {
         "required": []
@@ -117,7 +128,7 @@
       "assets": {
         "directory": "./public",
         "binding": "ASSETS",
-        "run_worker_first": ["/", "/robots.txt", "/sitemap.xml", "/api", "/api/*"],
+        "run_worker_first": ["/", "/robots.txt", "/sitemap.xml", "/api", "/api/*", "/admin*"],
         "html_handling": "auto-trailing-slash",
         "not_found_handling": "404-page"
       },
@@ -126,7 +137,14 @@
         "GITHUB_REPO": "boardpost",
         "ALLOWED_ORIGINS": "https://boardpost.app",
         // Core kill switch for bot publishing (D-3 item 8). Only the product owner changes it.
-        "BOT_PUBLISH_ENABLED": "false"
+        "BOT_PUBLISH_ENABLED": "false",
+        // Admin sign-in (Cloudflare Access; worker/admin/access.js). Not secrets: the team domain
+        // (<team>.cloudflareaccess.com) and the Access application's audience tag. Empty means
+        // not set up, and /admin* and /api/admin/* refuse everyone. ADMIN_EMAILS (comma-separated)
+        // is an optional second check on top of the Access policy.
+        "ACCESS_TEAM_DOMAIN": "",
+        "ACCESS_AUD": "",
+        "ADMIN_EMAILS": ""
       },
       "secrets": {
         "required": ["GITHUB_TOKEN"]
