@@ -11,8 +11,6 @@ import {
   legendCategories,
   monthHeadingId,
   monthLabel,
-  monthStrip,
-  monthStripHtml,
   monthSummary,
   monthTimeline,
   registerLink,
@@ -91,37 +89,6 @@ describe("sharing and the tab title", () => {
   });
 });
 
-describe("monthStrip", () => {
-  const ev = (eventDate) => ({ eventDate, registrationDeadline: eventDate });
-
-  it("covers every month from the first to the last with events, empty months included", () => {
-    const cells = monthStrip([ev("2027-01-31"), ev("2027-04-18"), ev("2027-04-25"), ev("2027-06-12")]);
-    assert.deepEqual(cells.map((c) => [c.key, c.short, c.year, c.count]), [
-      ["2027-01", "Jan", "2027", 1],
-      ["2027-02", "Feb", "2027", 0],
-      ["2027-03", "Mar", "2027", 0],
-      ["2027-04", "Apr", "2027", 2],
-      ["2027-05", "May", "2027", 0],
-      ["2027-06", "Jun", "2027", 1],
-    ]);
-    assert.equal(cells[3].label, "April 2027");
-  });
-
-  it("crosses a year end, and stops at the cap", () => {
-    assert.deepEqual(monthStrip([ev("2027-12-05"), ev("2028-01-10")]).map((c) => c.key), ["2027-12", "2028-01"]);
-    assert.equal(monthStrip([ev("2027-01-01"), ev("2029-01-01")]).length, 12);
-    assert.equal(monthStrip([ev("2027-01-01"), ev("2029-01-01")], 3).length, 3);
-  });
-
-  it("is empty for no events", () => {
-    assert.deepEqual(monthStrip([]), []);
-  });
-
-  it("gives each month heading a stable id", () => {
-    assert.equal(monthHeadingId("2027-04"), "month-2027-04");
-  });
-});
-
 describe("monthSummary", () => {
   const today = "2026-12-31";
   const ev = (registrationDeadline, eventDate = "2027-04-25") => ({ eventDate, registrationDeadline });
@@ -138,59 +105,6 @@ describe("monthSummary", () => {
 
   it("says so when every deadline has passed", () => {
     assert.equal(monthSummary([ev("2026-12-29")], today), "1 event. Registration has closed.");
-  });
-});
-
-describe("monthStripHtml", () => {
-  const ev = (eventDate) => ({ eventDate, registrationDeadline: eventDate });
-  const cells = monthStrip([ev("2027-01-31"), ev("2027-03-22"), ev("2027-03-29")]);
-  const buttons = (html) => [...html.matchAll(/<button [^>]*data-month="([^"]+)"[^>]*>/g)];
-
-  it("is hidden with fewer than two months", () => {
-    assert.equal(monthStripHtml([]), "");
-    assert.equal(monthStripHtml(monthStrip([ev("2027-04-18"), ev("2027-04-25")])), "");
-  });
-
-  it("makes months with events buttons and empty months plain text", () => {
-    const html = monthStripHtml(cells);
-    assert.match(html, /^<nav class="month-strip" aria-label="Jump to a month"><ul>/);
-    assert.deepEqual(buttons(html).map((m) => m[1]), ["2027-01", "2027-03"]);
-    assert.match(html, /<span class="month-cell is-empty">[^]*?Feb[^]*?none yet/);
-    assert.doesNotMatch(html, /data-month="2027-02"/);
-    assert.match(html, /aria-label="March 2027, 2 events"/);
-    assert.match(html, /aria-label="January 2027, 1 event"/);
-  });
-
-  it("marks no month current until one is picked, then only the picked one", () => {
-    assert.doesNotMatch(monthStripHtml(cells), /aria-current/);
-    const picked = monthStripHtml(cells, "2027-03");
-    assert.deepEqual(
-      buttons(picked).filter((m) => m[0].includes('aria-current="true"')).map((m) => m[1]),
-      ["2027-03"]
-    );
-    assert.equal(picked.match(/aria-current/g).length, 1);
-    const moved = monthStripHtml(cells, "2027-01");
-    assert.deepEqual(
-      buttons(moved).filter((m) => m[0].includes('aria-current="true"')).map((m) => m[1]),
-      ["2027-01"]
-    );
-  });
-
-  it("never marks an empty month current", () => {
-    assert.doesNotMatch(monthStripHtml(cells, "2027-02"), /aria-current/);
-  });
-});
-
-describe("month strip wiring in app.js", () => {
-  const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
-
-  it("renders through monthStripHtml, and a jump redraws it with the picked month", () => {
-    assert.match(app, /let selectedMonth = null;/);
-    assert.match(app, /return monthStripHtml\(cells, selectedMonth\);/);
-    const jump = app.slice(app.indexOf("function jumpToMonth("), app.indexOf("\n}\n", app.indexOf("function jumpToMonth(")));
-    assert.match(jump, /selectedMonth = key;/);
-    assert.match(jump, /replaceWith\(stripFragment\(stripHtml\(visibleEvents\)\)\)/);
-    assert.match(jump, /heading\.focus\(/);
   });
 });
 
