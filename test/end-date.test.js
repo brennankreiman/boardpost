@@ -6,7 +6,7 @@ import { DATE_ISSUES, submissionIssues, submissionRecord } from "../public/lib/v
 import { filterEvents } from "../public/lib/filter-events.js";
 import { eventIcs } from "../public/calendar.js";
 import { handleEvents } from "../worker/events.js";
-import { handleSubmission } from "../worker/submissions.js";
+import { handleSubmission, retryGithubIssues } from "../worker/submissions.js";
 import { handleModeration } from "../worker/moderation/index.js";
 import { eventJsonLd, eventMeta } from "../worker/meta.js";
 import { buildExport, toYearFileEvent } from "../worker/nightly.js";
@@ -159,9 +159,47 @@ describe("migration 0004: events.end_date", { skip }, () => {
 
   it("CHECK refuses a bad shape, an end before the start, and a 15th day", async () => {
     const db = createD1({ schemaOnly: true });
-    for (const end_date of ["2027/05/03", "20270503", "2027-05-3", "2027-04-30", "2027-05-15"]) {
+    for (const end_date of ["2027/05/03", "20270503", "2027-05-3", "2027-04-30", "2027-05-15", "2027-05-99", "2027-13-01"]) {
       await assert.rejects(tryInsert(db, { name: `X ${end_date}`, end_date }), /CHECK constraint failed/, end_date);
     }
+  });
+});
+
+describe("endDate survives the nightly issue retry and is re-checked at publish", { skip }, () => {
+  it("retryGithubIssues puts endDate in the review issue JSON", async () => {
+    const DB = createD1({ schemaOnly: true });
+    await insertEvent(DB, {
+      id: "evt-retry1", name: "Stage Race", status: "pending", source: "submission",
+      event_date: "2027-06-01", end_date: "2027-06-04", registration_deadline: "2027-05-01", created_at: "2027-01-09T09:00:00.000Z",
+    });
+    const bodies = [];
+    const githubFetch = async (url, init = {}) => {
+      if (url.includes("/search/issues")) return Response.json({ items: [] });
+      bodies.push(JSON.parse(init.body));
+      return Response.json({ number: 9 }, { status: 201 });
+    };
+    const env = { DB, GITHUB_TOKEN: "t", GITHUB_OWNER: "o", GITHUB_REPO: "r" };
+    const result = await retryGithubIssues(env, { githubFetch, now: new Date("2027-01-10T03:17:00.000Z") });
+    assert.equal(result.created, 1);
+    assert.equal(JSON.parse(/```json\n([\s\S]*?)\n```/.exec(bodies[0].body)[1]).endDate, "2027-06-04");
+  });
+
+  it("publish re-runs the endDate rules on the stored row (422 invalid_submission)", async () => {
+    const DB = createD1({ schemaOnly: true });
+    // 2027-02-30 passes the SQL backstop (SQLite reads it as March 2) but not the JS date check.
+    await insertEvent(DB, { id: "evt-oddend", name: "Odd End", status: "pending", source: "submission", event_date: "2027-02-20", end_date: "2027-02-30", registration_deadline: "2027-02-01" });
+    const res = await handleModeration(
+      new Request(`${ORIGIN}/api/moderation/evt-oddend/publish`, {
+        method: "POST",
+        headers: { Authorization: "Bearer admin", "Idempotency-Key": "k1", "Content-Type": "application/json" },
+        body: JSON.stringify({ actor: { version: "test@1.0.0" }, decision: "approve", expectedRevision: 1 }),
+      }),
+      { DB, MODERATION_ADMIN_TOKEN: "admin", MODERATION_TOKEN: "bot", BOT_PUBLISH_ENABLED: "false" }
+    );
+    assert.equal(res.status, 422);
+    const { error } = await res.json();
+    assert.equal(error.code, "invalid_submission");
+    assert.deepEqual(error.detail.issues, ["endDate must be YYYY-MM-DD"]);
   });
 });
 
