@@ -10,6 +10,8 @@
  * with the API error shape `{error: {code, message}}`.
  */
 
+import { isAdminApiPath, isAdminPagePath } from "./admin/index.js";
+
 export const API_PREFIX = "/api/";
 
 /**
@@ -20,6 +22,7 @@ export const API_PREFIX = "/api/";
  *   submissions: (request: Request, env: object) => Promise<Response>,
  *   events?: (request: Request, env: object) => Promise<Response>,
  *   moderation?: (request: Request, env: object) => Promise<Response>,
+ *   admin?: (request: Request, env: object) => Promise<Response>,
  *   page?: (request: Request, env: object) => Promise<Response>,
  *   robots?: (request: Request, env: object) => Response,
  *   sitemap?: (request: Request, env: object) => Promise<Response>,
@@ -38,6 +41,13 @@ export async function routeRequest(request, env, handlers) {
 
   if (pathname.startsWith("/api/moderation/") && handlers.moderation) {
     return handlers.moderation(request, env);
+  }
+
+  // The admin area (Cloudflare Access). Fails closed: with no admin handler wired, it is never
+  // served as a plain asset.
+  if (isAdminApiPath(pathname) || isAdminPagePath(pathname)) {
+    if (handlers.admin) return handlers.admin(request, env);
+    return new Response("Forbidden.\n", { status: 403, headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" } });
   }
 
   if (pathname.startsWith(API_PREFIX) || pathname === "/api") {

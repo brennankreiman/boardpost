@@ -61,7 +61,7 @@ describe("wrangler.jsonc deployed envs (resolved by wrangler)", () => {
       directory: "./public",
       binding: "ASSETS",
       // "/": share tags for /?event=<id>; robots.txt and sitemap.xml are generated (worker/meta.js).
-      run_worker_first: ["/", "/robots.txt", "/sitemap.xml", "/api", "/api/*"],
+      run_worker_first: ["/", "/robots.txt", "/sitemap.xml", "/api", "/api/*", "/admin*"],
       html_handling: "auto-trailing-slash",
       not_found_handling: "404-page",
     },
@@ -79,6 +79,10 @@ describe("wrangler.jsonc deployed envs (resolved by wrangler)", () => {
         GITHUB_REPO: "",
         ALLOWED_ORIGINS: "https://staging.boardpost.app",
         BOT_PUBLISH_ENABLED: "false",
+        // Placeholders until the PO supplies the Access team domain and audience tag.
+        ACCESS_TEAM_DOMAIN: "",
+        ACCESS_AUD: "",
+        ADMIN_EMAILS: "",
       },
       secrets: { required: [] },
       d1_databases: [
@@ -101,6 +105,10 @@ describe("wrangler.jsonc deployed envs (resolved by wrangler)", () => {
         GITHUB_REPO: "boardpost",
         ALLOWED_ORIGINS: "https://boardpost.app",
         BOT_PUBLISH_ENABLED: "false",
+        // Placeholders until the PO supplies the Access team domain and audience tag.
+        ACCESS_TEAM_DOMAIN: "",
+        ACCESS_AUD: "",
+        ADMIN_EMAILS: "",
       },
       secrets: { required: ["GITHUB_TOKEN"] },
       d1_databases: [

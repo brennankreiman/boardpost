@@ -39,6 +39,10 @@ tags:
       minute, and past it a call is still refused but not logged). Fields an action does not
       take (for example `reasons` or `evidence` on flag and unpublish) are ignored, not validated. A wrong method is 405 `method_not_allowed`; an
       unknown `/api/moderation/*` path is 404 `not_found`. Responses are `Cache-Control: no-store`.
+  - name: admin
+    description: |
+      The browser admin area behind Cloudflare Access (Phase 2). Separate from the Bearer-token
+      moderation API, which is unchanged.
 
 paths:
   /api/events:
@@ -411,6 +415,39 @@ paths:
         "428": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/RateLimited" }
 
+  /api/admin/whoami:
+    get:
+      tags: [admin]
+      summary: Who is signed in to the admin area (Cloudflare Access)
+      description: >-
+        Every `/api/admin/*` and `/admin*` request must carry a valid Cloudflare Access JWT
+        (`Cf-Access-Jwt-Assertion` header, or the `CF_Authorization` cookie): RS256 against the team's
+        certs, `iss` = `ACCESS_TEAM_DOMAIN`, `aud` includes `ACCESS_AUD`, `exp`/`nbf` with 60 s leeway, an
+        `email` claim, and the email on `ADMIN_EMAILS` when that is set. It fails closed. 401
+        `unauthorized` means the token is missing or invalid. 403 `forbidden` means the email isn't on
+        `ADMIN_EMAILS`, and 403 `admin_unconfigured` means the env has no Access config. 503
+        `admin_unavailable` means the team certs can't be fetched. Identity comes only from the
+        verified `email` claim; `Cf-Access-Authenticated-User-Email` is ignored, and a service token
+        (no email) is denied. After sign-in, any method other than GET/HEAD on `/api/admin/*` must be
+        same-origin (`Sec-Fetch-Site: same-origin`, else a matching `Origin`), or it gets 403
+        `cross_origin`. Every status is `Cache-Control: no-store` and `X-Robots-Tag: noindex`, has no
+        CORS headers, and is never edge-cached. Unknown `/api/admin/*` paths are 404 only after sign-in.
+      security: [{ cloudflareAccess: [] }]
+      responses:
+        "200":
+          description: Signed in.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [email]
+                properties:
+                  email: { type: string, description: "Lowercased Access email; the actor is `admin:<email>`." }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
   /api/{unknown}:
     description: Any other `/api` path, any method. The Worker runs first for `/api` and `/api/*`.
     parameters:
@@ -424,6 +461,11 @@ paths:
 
 components:
   securitySchemes:
+    cloudflareAccess:
+      type: apiKey
+      in: header
+      name: Cf-Access-Jwt-Assertion
+      description: "Cloudflare Access JWT, added by Access after sign-in (the `CF_Authorization` cookie also works). Actor `admin:<email>`. Admin area only."
     moderationToken:
       type: http
       scheme: bearer

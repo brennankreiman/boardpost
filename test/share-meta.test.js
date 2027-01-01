@@ -306,7 +306,7 @@ describe("GET / through the Worker", { skip }, () => {
 describe("robots.txt and sitemap.xml", { skip }, () => {
   it("robots.txt: production is crawlable and points at its sitemap; staging and local are not crawlable", async () => {
     const prod = await handleRobots(new Request("https://boardpost.app/robots.txt"));
-    assert.equal(await prod.text(), "User-agent: *\nAllow: /\n\nSitemap: https://boardpost.app/sitemap.xml\n");
+    assert.equal(await prod.text(), "User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/admin/\n\nSitemap: https://boardpost.app/sitemap.xml\n");
     assert.equal(prod.headers.get("Content-Type"), "text/plain; charset=utf-8");
     for (const host of ["https://staging.boardpost.app", "http://localhost:8787"]) {
       assert.equal(await (await handleRobots(new Request(`${host}/robots.txt`))).text(), "User-agent: *\nDisallow: /\n", host);
