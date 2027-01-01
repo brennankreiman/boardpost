@@ -1,6 +1,6 @@
 # Board improvements: staging checklist
 
-The product owner approved items A1–A7 and B1–B8 on 2026-12-31. Run this on `https://staging.boardpost.app` after each item merges, and again for all of them before promoting to production.
+The product owner approved items A1–A7 and B1–B8 on 2026-12-31, and then the schedule look (section C). Run this on `https://staging.boardpost.app` after each item merges, and again for all of them before promoting to production.
 
 **Rules for the run:**
 
@@ -34,7 +34,9 @@ The product owner approved items A1–A7 and B1–B8 on 2026-12-31. Run this on 
 
 | Item | Check | Expected |
 | --- | --- | --- |
-| **B1** "Registration closed" | Find an event whose register-by date has passed but whose event date has not. | It stays on the board with a "Registration closed" label in text, not only colour, in the list and in the detail. "Closes soon" still shows for 0–14 days ahead. |
+| **B1** "Registration closed" | Find an event whose register-by date has passed but whose event date has not. | It stays on the board with a "Registration closed" label in text, not only colour, in the list and in the detail. The register-by date is struck through. "Closes soon" still shows for 0–14 days ahead. |
+| | Look at the event's link in the row, the inline detail (phones) and the dialog (desktop). | The link to the signup page stays, but reads "Event page" in a secondary style: a muted text link in the row, an outlined button in the detail. It opens in a new tab. There is no disabled Register button anywhere. |
+| | Open the closed event in the dialog, close it, then open an event that is still open. | The open event shows the dark "Register" button again, not "Event page". |
 | | Check the event on the day of its deadline. | Still open on the deadline day itself. |
 | **B2** Share previews, sitemap, JSON-LD | `curl -s /` and read `<head>`. | A meta description, `og:title`, `og:description`, `og:url`, `og:image`, `twitter:card` and a canonical link to `https://boardpost.app/`. |
 | | `curl -s "/?event=<id>"` for a normal event. | The title and `og:*` show that event's name, date and description. JSON-LD of type `SportsEvent` parses as valid JSON. Paste the URL into a link-preview checker. |
@@ -53,6 +55,24 @@ The product owner approved items A1–A7 and B1–B8 on 2026-12-31. Run this on 
 | **B7** Tagline and footer | Read the page top and bottom. | The approved copy, word for word. The footer has about, how review works, a contact address and a privacy note that mentions the analytics. No sideways scroll at 320. |
 | **B8** Security headers | `curl -sI` `/`, `/api/events` and a 404 path. | `Strict-Transport-Security`, `X-Content-Type-Options: nosniff`, `Referrer-Policy` and a `Content-Security-Policy` on HTML. |
 | | Load the board with DevTools open, then: <br>• open and close the detail dialog and the form; <br>• submit on staging; <br>• load the 404 page; <br>• let the analytics beacon fire. | No CSP violations in the console. The fonts load, the dialogs open, the 404 page keeps its inline styles and data-URI images, the submit reaches `/api/submissions`, and the beacon is either allowed or the PO has chosen to drop it. |
+
+## C. Schedule look
+
+Check these at 320px, 360px, 390px and 1280px, plus 800px and 1100px for C3. Step (d), "Add this month to my calendar", is paused by the product owner and is not in this checklist.
+
+| Item | Check | Expected |
+| --- | --- | --- |
+| **C1** Type and paper | Look at the board and the 404 page. DevTools: the computed fonts. | Warm off-white paper (`#faf8f3`) with no grain or gradient. Body text is Inter, month headings are Newsreader, and Syne is used only for the wordmark. The 404 and 500 pages match the board. |
+| **C2** Month strip | Look above the list. | One cell per month from the first to the last month with events, with empty months in between. Four per row on phones, one row on desktop. Months with events are buttons with a count. Empty months say "none yet" in muted text (at least 4.5:1) and are not buttons. No month is marked current on load. |
+| | Activate a month with the keyboard (Enter or Space), then with the mouse. | The page scrolls to that month's heading and focus moves to it, with a visible focus ring. That month becomes `aria-current`. The next Tab goes to the month's first event. With reduced motion turned on, the jump is instant. |
+| | Filter by a category, then search for something with one result, then for nothing. | The strip recounts. Months the filter empties become "none yet" and lose `aria-current`. With one month or none left, the strip disappears. |
+| | Read each month's summary line. | "N events. Next to close: <date>." naming the earliest register-by date that hasn't passed (today counts), with the year when it differs from the month's. Otherwise "Registration has closed." |
+| **C3** Rows, timeline, legend | Read a few rows. | The name, then "Category · Place". The date ("Sun, Jan 31"), then "Register by <date> · <cost>", with the year only when it differs. A price moves to the next line whole instead of splitting. The link is "Register" (bold, ink, underlined) or "Event page" once registration has closed. Phones stack the row as name and link, then date and terms, then the timeline. |
+| | Look at the timelines. | Each row's block sits on the event day, in the category's colour. An ink tick marks the register-by day only when it falls in the same month. On a same-day deadline, the tick is drawn on top of the block. From 961px a day axis labels each month (1, 8, 15, 22, 29, and February ends at 22). No block runs past the end of its track. |
+| | Look at the legend, then filter by one category. | The legend lists only the categories on screen, plus "Register-by date". Every category colour is at least 3:1 on the paper and on the row hover, and none is close to the tick ink. |
+| | Keyboard and VoiceOver. | The timelines, axis and legend are hidden from screen readers and contain nothing focusable. Tab order: the strip, then each row's name button and link. |
+| | Open an event in the dialog (desktop) and inline (phones), and by an `?event=` link. | The detail, Share, Add to calendar and the "Registration closed" badge work as before. |
+| **C4** Smaller month type | Compare the strip's month names and the month headings with the event names. | The headings are clearly larger than the event names at every width. No strip text overflows its cell. |
 
 ## Across every item
 
@@ -83,4 +103,9 @@ Staging test submissions to reject (moderation runbook): "QA A1 equal deadline p
 | B6 | `887cdf6` | 2026-12-31 | PASS | "Next 3 months" sets 2026-12-31 to 2027-03-31 (3 events) and is pressed. Clear filters goes back to "All upcoming" (10 events). |
 | B7 | | | Not run | Not merged yet (#73). |
 | B8 | `887cdf6` | 2026-12-31 | PASS | HSTS, `nosniff`, Referrer-Policy and the CSP are on `/`, `/api/events`, a 404 page, `/img` and fonts. No CSP violations in the console at 320, 360 or 1280 across the board, detail, calendar, share, deep links and 404. The analytics beacon isn't injected on staging, so check it on production after promotion. |
+| B1 | `1321c7f` | 2026-12-31 | PASS | After #82. Grasshopper shows the struck date, "Registration closed" and "Event page": a muted text link in the row, an outlined button in the dialog at 1280 and inline at 390, opening in a new tab with `noopener noreferrer`. No disabled buttons. Closing it and opening Stupor Bowl shows the dark "Register" again. |
+| C1 | `1321c7f` | 2026-12-31 | PASS | The paper is `#faf8f3`. Body text is Inter, headings Newsreader. The 404 page uses the same paper and Newsreader, with no DM Sans or grain. No console errors at 320, 360, 390 or 1280. The 500 page can't be triggered on staging: it was checked locally in the #80 review. |
+| C2 | `1321c7f` | 2026-12-31 | PASS | Jan to Aug 2027, July is "none yet" (a span). Four per row at 320 to 390, eight at 1280. Nothing is current on load. Enter on February focuses its heading 20px from the top and makes it current. The next Tab is Stupor Bowl. Filtering by Gravel leaves Jan, May and Aug as buttons and clears `aria-current`. August reads "Next to close: Dec 31, 2026." |
+| C3 | `1321c7f` | 2026-12-31 | PASS | 10 rows: 9 "Register" and 1 "Event page". The legend lists 6 categories plus "Register-by date", and only "Gravel" plus "Register-by date" under the Gravel filter. The day axis shows at 1280 and is hidden on phones. Nothing focusable inside hidden content, and no sideways scroll. |
+| C4 | `ea8a4e0` | 2026-12-31 | PASS | Month headings are 21.6px up to about 980px, 24.2px at 1100 and 28px at 1280, against 17px event names (1.27× to 1.65×). Every heading is one line. Strip names are 20.8 to 25.4px on phones and 30.4px from 641px: no cell overflows, four per row on phones, 7 at 800, 8 at 1100 and 1280. No sideways scroll and no console errors. Note for the product owner: from 360px the strip's month names are larger than the month headings. |
 | Parity | `887cdf6` | 2026-12-31 | PASS | `--base https://staging.boardpost.app`: 190 compared, 113 non-empty, 0 failed. |
