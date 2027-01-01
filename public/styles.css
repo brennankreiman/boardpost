@@ -658,7 +658,7 @@ button.month-cell:hover {
 
 .month-cell-name {
   margin: 0.1rem 0 0.2rem;
-  font: var(--weight-medium) 2.5rem / 1 var(--font-serif);
+  font: var(--weight-medium) 1.9rem / 1 var(--font-serif);
   letter-spacing: -0.02em;
 }
 
@@ -675,7 +675,7 @@ button.month-cell:hover {
 .month-heading {
   margin: var(--space-xl) 0 0;
   font-family: var(--font-serif);
-  font-size: clamp(1.6rem, 3vw, 2.3rem);
+  font-size: clamp(1.35rem, 2.2vw, 1.75rem);
   font-weight: var(--weight-medium);
   line-height: 1.1;
   letter-spacing: -0.015em;
@@ -717,7 +717,7 @@ button.month-cell:hover {
   }
 
   .month-cell-name {
-    font-size: clamp(1.5rem, 8vw, 2.1rem);
+    font-size: clamp(1.3rem, 6.5vw, 1.6rem);
   }
 
   .month-cell-year,
