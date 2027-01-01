@@ -293,6 +293,8 @@ describe("schedule rows", () => {
         assert.ok(css.includes(`[data-category="${categoryKey(category)}"]`), `no colour rule for ${category}`);
       }
       for (const bg of backgrounds) assert.ok(ratio(colour, bg) >= 3, `${category} ${colour} on ${bg}`);
+      // A same-day register-by tick (ink) is drawn over the block, so the block mustn't be ink-dark.
+      assert.ok(ratio(colour, hex("color-text")) >= 2, `${category} ${colour} too close to the tick ink`);
     }
   });
 });

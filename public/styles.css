@@ -389,6 +389,13 @@ main {
   font-size: var(--text-xs);
 }
 
+/* Keep a price together: it moves to the next line whole ("$155-200" used to wrap as "$155-" /
+   "200"). Inline-block rather than nowrap, so a long cost (up to 40 characters) still wraps
+   inside the column instead of overflowing it. */
+.event-cost {
+  display: inline-block;
+}
+
 .event-terms.warn .event-deadline-date {
   color: var(--color-danger);
   font-weight: var(--weight-semibold);
@@ -455,11 +462,12 @@ main {
   left: calc((var(--at) - 1) * 100% / var(--days, 31));
 }
 
+/* At least 0.6rem wide on narrow tracks, and never past the track's right edge (day 31 at 320px). */
 .timeline-day {
   top: 0.25rem;
   bottom: 0.25rem;
-  width: calc(100% / var(--days, 31));
-  min-width: 0.6rem;
+  width: max(100% / var(--days, 31), 0.6rem);
+  left: min((var(--at) - 1) * 100% / var(--days, 31), 100% - max(100% / var(--days, 31), 0.6rem));
   border-radius: 3px;
   background: var(--cat, var(--cat-other));
 }
@@ -482,7 +490,7 @@ main {
   --cat-gravel: #a8741a;
   --cat-mtb: #4f7a3a;
   --cat-other: #6f6f66;
-  --cat-road: #1f2a18;
+  --cat-road: #3a6ea5; /* blue, not ink: 3.3:1 against the register-by tick */
   --cat-track: #2f6f73;
 }
 
