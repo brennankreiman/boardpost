@@ -1,6 +1,7 @@
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  KEY_CACHE_TTL_MS,
   LEEWAY_SECONDS,
   REFETCH_MIN_MS,
   accessToken,
@@ -79,6 +80,30 @@ async function rejects(promise, code, detail) {
 }
 
 describe("verifyAccess", () => {
+  it("pins the clock-skew leeway at 60 s and the refetch throttle at 30 s", () => {
+    // Literal values: the tests below import the constants, so widening them would pass silently.
+    assert.equal(LEEWAY_SECONDS, 60);
+    assert.equal(REFETCH_MIN_MS, 30_000);
+  });
+
+  it("rejects a token expired by 2 minutes and one not valid for 2 more minutes (absolute, not via the constant)", async () => {
+    const server = certsServer(key1);
+    await rejects(verifyAccess(request("/admin", await sign(key1, { exp: NOW - 120 })), env(), opts(server)), "invalid_token", /exp/);
+    await rejects(verifyAccess(request("/admin", await sign(key1, { nbf: NOW + 120, iat: NOW })), env(), opts(server)), "invalid_token", /nbf/);
+  });
+
+  it("a failed refresh after the key TTL is throttled too (stale keys keep working)", async () => {
+    const server = certsServer(key1);
+    let up = true;
+    const flaky = { fetch: async (url) => (up ? server.fetch(url) : (server.calls.push("down"), new Response("x", { status: 503 }))) };
+    const token = await sign(key1);
+    await verifyAccess(request("/admin", token), env(), opts(flaky));
+    up = false;
+    clock.ms += KEY_CACHE_TTL_MS + 1;
+    for (let i = 0; i < 5; i++) assert.ok(await verifyAccess(request("/admin", await sign(key1, { exp: clock.ms / 1000 + 600 })), env(), opts(flaky)));
+    assert.deepEqual(server.calls.filter((c) => c === "down").length, 1);
+  });
+
   it("accepts a valid token and returns the lowercased email and admin:<email> actor", async () => {
     const server = certsServer(key1);
     const identity = await verifyAccess(request("/api/admin/whoami", await sign(key1)), env(), opts(server));
