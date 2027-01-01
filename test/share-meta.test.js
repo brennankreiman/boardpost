@@ -240,7 +240,7 @@ const assets = () => ({
 
 describe("GET / through the Worker", { skip }, () => {
   it("serves the event's tags for /?event=<id> of a published event", async () => {
-    const db = createD1({ through: "0001" });
+    const db = createD1({ schemaOnly: true });
     insert(db);
     const env = { DB: db, ASSETS: assets() };
     const res = await worker.fetch(new Request(`${ORIGIN}/?event=evt-a1b2c3d4`), env, { waitUntil() {} });
@@ -255,7 +255,7 @@ describe("GET / through the Worker", { skip }, () => {
 
   it("serves the static page unchanged for no id, a malformed, unknown or unpublished id, a non-GET, or D1 down", async (t) => {
     t.mock.method(console, "error", () => {});
-    const db = createD1({ through: "0001" });
+    const db = createD1({ schemaOnly: true });
     insert(db, { id: "evt-pending1", name: "Pending Ride", status: "pending" });
     insert(db, { id: "evt-cancel01", name: "Gone Ride", status: "cancelled", published_at: "2027-01-01T00:00:00.000Z" });
     const broken = { prepare: () => ({ bind: () => ({ first: async () => { throw new Error("down"); } }) }) };
@@ -279,7 +279,7 @@ describe("GET / through the Worker", { skip }, () => {
   });
 
   it("canonical and og:url are always https://boardpost.app/?event=<id>: first event param only, extra params dropped, Host never echoed", async () => {
-    const db = createD1({ through: "0001" });
+    const db = createD1({ schemaOnly: true });
     insert(db);
     for (const url of [
       "https://boardpost.app/?event=evt-a1b2c3d4&event=evt-other000&utm_source=x",
@@ -314,7 +314,7 @@ describe("robots.txt and sitemap.xml", { skip }, () => {
   });
 
   it("sitemap.xml lists the board and every upcoming published event, soonest first", async () => {
-    const db = createD1({ through: "0001" });
+    const db = createD1({ schemaOnly: true });
     insert(db, { id: "evt-later001", name: "Later", event_date: "2027-06-01" });
     insert(db, { id: "evt-sooner01", name: "Sooner", event_date: "2027-03-11", updated_at: "2027-02-28T00:00:00.000Z" });
     insert(db, { id: "evt-past0001", name: "Over", event_date: "2027-03-08" });
@@ -339,7 +339,7 @@ describe("robots.txt and sitemap.xml", { skip }, () => {
     t.mock.method(console, "error", () => {});
     const broken = { prepare: () => ({ bind: () => ({ all: async () => { throw new Error("down"); } }) }) };
     assert.equal((await handleSitemap(new Request("https://boardpost.app/sitemap.xml"), { DB: broken })).status, 503);
-    const env = { DB: createD1({ through: "0001" }), ASSETS: { fetch: () => assert.fail("not an asset") } };
+    const env = { DB: createD1({ schemaOnly: true }), ASSETS: { fetch: () => assert.fail("not an asset") } };
     assert.equal((await worker.fetch(new Request("https://boardpost.app/robots.txt"), env, { waitUntil() {} })).status, 200);
     assert.equal((await worker.fetch(new Request("https://boardpost.app/sitemap.xml"), env, { waitUntil() {} })).status, 200);
   });

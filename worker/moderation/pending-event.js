@@ -12,6 +12,7 @@ export const ROW_COLUMNS = [
   "sport",
   "name",
   "event_date",
+  "end_date",
   "registration_deadline",
   "cost_text",
   "category",

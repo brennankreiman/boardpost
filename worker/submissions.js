@@ -24,9 +24,9 @@ export const RETRY_BATCH = 10;
 
 const LIVE_COLUMNS = "id, status, name, event_date, registration_url, name_key, url_key";
 const INSERT_SQL =
-  "INSERT INTO events (id, board, sport, name, event_date, registration_deadline, cost_text, category, " +
+  "INSERT INTO events (id, board, sport, name, event_date, end_date, registration_deadline, cost_text, category, " +
   "location, registration_url, more_info_url, description, source, status, name_key, url_key) " +
-  "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'submission', 'pending', ?, ?)";
+  "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'submission', 'pending', ?, ?)";
 // updated_at is left alone on purpose: it tracks field edits (editedSinceFlag), and recording
 // the issue number is bookkeeping, not an edit.
 const RECORD_ISSUE_SQL = "UPDATE events SET github_issue_number = ? WHERE id = ? AND github_issue_number IS NULL";
@@ -123,6 +123,7 @@ export async function handleSubmission(request, env, { githubFetch = fetch, newI
           sport,
           event.name,
           event.eventDate,
+          event.endDate,
           event.registrationDeadline,
           event.cost,
           event.category,
@@ -170,7 +171,7 @@ export async function retryGithubIssues(env, { githubFetch = fetch, now = new Da
 
   const cutoff = new Date(now.getTime() - RETRY_MIN_AGE_MS).toISOString();
   const { results: rows } = await env.DB.prepare(
-    "SELECT id, board, name, event_date, registration_deadline, cost_text, category, location, registration_url, " +
+    "SELECT id, board, name, event_date, end_date, registration_deadline, cost_text, category, location, registration_url, " +
       "more_info_url, description FROM events WHERE status = 'pending' AND source = 'submission' " +
       "AND github_issue_number IS NULL AND created_at <= ? ORDER BY created_at, id LIMIT ?"
   )
@@ -184,6 +185,7 @@ export async function retryGithubIssues(env, { githubFetch = fetch, now = new Da
       id: row.id,
       name: row.name,
       eventDate: row.event_date,
+      endDate: row.end_date,
       registrationDeadline: row.registration_deadline,
       cost: row.cost_text,
       category: row.category,
@@ -321,10 +323,14 @@ function issueRecord(event) {
   const record = {
     name: event.name,
     eventDate: event.eventDate,
+  };
+  // Multi-day events only: one-day events keep the Phase 0 shape exactly.
+  if (event.endDate != null && event.endDate !== "") record.endDate = event.endDate;
+  Object.assign(record, {
     registrationDeadline: event.registrationDeadline,
     cost: event.cost,
     category: event.category,
-  };
+  });
   for (const key of ["location", "registrationUrl", "description", "moreInfoUrl"]) {
     if (event[key] != null && event[key] !== "") record[key] = event[key];
   }

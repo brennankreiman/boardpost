@@ -18,7 +18,7 @@
 
 | Table | Purpose |
 | --- | --- |
-| `events` | One row per event, in every status. Public fields map 1:1 to today's JSON keys (`event_date` ↔ `eventDate`, `cost_text` ↔ `cost`, and so on), plus `sport`, `board`, `status`, `revision`, `published_by`/`published_at`, flag fields, `github_issue_number`, and the stored duplicate keys. |
+| `events` | One row per event, in every status. Public fields map 1:1 to today's JSON keys (`event_date` ↔ `eventDate`, `end_date` ↔ `endDate` (0004, multi-day events; null for one day), `cost_text` ↔ `cost`, and so on), plus `sport`, `board`, `status`, `revision`, `published_by`/`published_at`, flag fields, `github_issue_number`, and the stored duplicate keys. |
 | `moderation_log` | Every moderation call, including refused and unauthenticated ones (actor `unauthenticated`, no body fields). It also counts toward the daily publish ceiling. Phase 2 folds it into `audit_log`. |
 | `idempotency_keys` | The replay store. A CHECK allows only 2xx, 409, 412, and 422 results. |
 

@@ -1,8 +1,12 @@
+import { lastEventDay } from "./end-date.js";
+
 /**
  * Filter and sort cycling events for the board.
  *
- * Default (no from/to): upcoming only (eventDate >= today), soonest first.
- * With from and/or to: honor that range, including past dates.
+ * Default (no from/to): upcoming only, soonest first. A multi-day event stays upcoming through
+ * its last day (endDate), like GET /api/events.
+ * With from and/or to: honor that range, including past dates. An event is in the range when it
+ * is still running on `from` and starts on or before `to`.
  */
 export function filterEvents(events, { category, q, from, to, today } = {}) {
   let result = Array.isArray(events) ? [...events] : [];
@@ -10,11 +14,11 @@ export function filterEvents(events, { category, q, from, to, today } = {}) {
 
   if (!hasDateFilter) {
     if (today) {
-      result = result.filter((e) => e.eventDate >= today);
+      result = result.filter((e) => lastEventDay(e) >= today);
     }
   } else {
     if (from) {
-      result = result.filter((e) => e.eventDate >= from);
+      result = result.filter((e) => lastEventDay(e) >= from);
     }
     if (to) {
       result = result.filter((e) => e.eventDate <= to);

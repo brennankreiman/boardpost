@@ -1,4 +1,5 @@
 import { isKnownSport, listCategories } from "./categories.js";
+import { END_DATE_ISSUES, endDateIssues, hasNoEndDate } from "./end-date.js";
 import { optionalDetailFields, optionalDetailIssues } from "./event-detail.js";
 import { isISODate } from "./validate-event.js";
 
@@ -42,6 +43,10 @@ export function submissionIssues(body) {
   if (typeof body.registrationDeadline !== "string" || !isISODate(body.registrationDeadline)) {
     issues.push("registrationDeadline must be YYYY-MM-DD");
   }
+  // Optional end date (multi-day events): on or after eventDate, at most 14 days in all. Part of
+  // submissionIssues, not the new-only date rules, because it never changes with time: publish
+  // and edit re-check it too.
+  issues.push(...endDateIssues(body));
 
   if (typeof body.category !== "string" || !body.category.trim()) {
     issues.push("category is required");
@@ -85,6 +90,8 @@ export function earliestToday(now = new Date()) {
 export const DATE_ISSUES = Object.freeze({
   eventDatePast: "The event date can't be in the past.",
   deadlineAfterEvent: "Register by must be on or before the event date.",
+  // From submissionIssues (public/lib/end-date.js), so they apply at publish and edit as well.
+  ...END_DATE_ISSUES,
 });
 
 /**
@@ -111,11 +118,12 @@ export function submissionDateIssues(body, { today }) {
   return issues;
 }
 
-/** Trimmed event fields from a valid submission, omitting empty optional values. */
+/** Trimmed event fields from a valid submission, omitting empty optional values (endDate is null when absent). */
 export function submissionRecord(body) {
   const record = {
     name: body.name.trim(),
     eventDate: body.eventDate.trim(),
+    endDate: hasNoEndDate(body.endDate) ? null : body.endDate.trim(),
     registrationDeadline: body.registrationDeadline.trim(),
     cost: body.cost.trim(),
     category: body.category.trim(),

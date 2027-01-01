@@ -129,7 +129,7 @@ describe("POST /api/submissions: request checks (no D1 needed)", () => {
 
 describe("POST /api/submissions into D1", { skip: !hasSqlite && "node:sqlite is not available" }, () => {
   const setup = (overrides = {}) => {
-    const db = createD1({ through: "0001" });
+    const db = createD1({ schemaOnly: true });
     return { db, env: { ...baseEnv, DB: db, ...overrides } };
   };
 
@@ -364,7 +364,7 @@ describe("POST /api/submissions into D1", { skip: !hasSqlite && "node:sqlite is 
 describe("nightly GitHub issue retry", { skip: !hasSqlite && "node:sqlite is not available" }, () => {
   const now = new Date("2027-01-10T03:17:00.000Z");
   const setup = () => {
-    const db = createD1({ through: "0001" });
+    const db = createD1({ schemaOnly: true });
     return { db, env: { ...baseEnv, DB: db } };
   };
   const pending = (db, id, createdAt, extra = {}) =>

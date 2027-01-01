@@ -43,7 +43,7 @@ async function get(env, path, init) {
 describe("GET /api/events/:id", { skip: !hasSqlite && "node:sqlite is not available" }, () => {
   let env;
   beforeEach(() => {
-    env = { DB: createD1({ through: "0001" }) };
+    env = { DB: createD1({ schemaOnly: true }) };
   });
 
   it("returns a published event in the list's item shape, past events included, with the list's cache header", async () => {
@@ -61,6 +61,7 @@ describe("GET /api/events/:id", { skip: !hasSqlite && "node:sqlite is not availa
       sport: "cycling",
       name: "Spring Gravel",
       eventDate: "2026-04-01",
+      endDate: null,
       registrationDeadline: "2026-03-20",
       cost: "$50",
       category: "Gravel",

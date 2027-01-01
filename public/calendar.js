@@ -3,6 +3,8 @@
  * browser. Pure: no DOM or clock, so it is unit-tested with node:test. app.js downloads it.
  */
 
+import { lastEventDay } from "./lib/end-date.js";
+
 const CRLF = "\r\n";
 const PRODID = "-//boardpost//events board//EN";
 
@@ -61,7 +63,7 @@ function formatDeadline(iso) {
 
 /**
  * The .ics text for an event.
- * @param {object} event Board event (id, name, eventDate, registrationDeadline, cost, ...).
+ * @param {object} event Board event (id, name, eventDate, optional endDate, registrationDeadline, cost, ...).
  * @param {{ url: string, now: Date }} options `url` is the event's board link.
  */
 export function eventIcs(event, { url, now }) {
@@ -83,7 +85,8 @@ export function eventIcs(event, { url, now }) {
     `UID:${escapeText(event.id)}@boardpost.app`,
     `DTSTAMP:${icsStamp(now)}`,
     `DTSTART;VALUE=DATE:${icsDate(event.eventDate)}`,
-    `DTEND;VALUE=DATE:${icsDate(nextDay(event.eventDate))}`,
+    // Exclusive, so the day after the last day: endDate for a multi-day event, else eventDate.
+    `DTEND;VALUE=DATE:${icsDate(nextDay(lastEventDay(event)))}`,
     `SUMMARY:${escapeText(event.name)}`,
   ];
   if (event.location) lines.push(`LOCATION:${escapeText(event.location)}`);

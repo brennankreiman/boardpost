@@ -82,7 +82,7 @@ for (const status of ["published", "pending"]) {
   describe(`POST /api/submissions against a live ${status} row`, { skip }, () => {
     for (const c of DUPLICATE_CASES) {
       it(`${c.rule} → ${c.expect}`, async () => {
-        const DB = createD1({ through: "0001" });
+        const DB = createD1({ schemaOnly: true });
         const existing = await seed(DB, c.existing, status);
         const { issues, githubFetch } = githubMock();
         const { status: code, body } = await submit(envFor(DB), c.submitted, githubFetch);
@@ -116,7 +116,7 @@ describe("rejected and cancelled rows never block or hint", { skip }, () => {
   for (const status of ["rejected", "cancelled"]) {
     for (const c of DUPLICATE_CASES.filter((x) => x.expect !== "none")) {
       it(`${status}: ${c.rule} → 201 without nearMatch`, async () => {
-        const DB = createD1({ through: "0001" });
+        const DB = createD1({ schemaOnly: true });
         await seed(DB, c.existing, status);
         const { githubFetch } = githubMock();
         const { status: code, body } = await submit(envFor(DB), c.submitted, githubFetch);
@@ -129,7 +129,7 @@ describe("rejected and cancelled rows never block or hint", { skip }, () => {
 
 describe("pending duplicates from the form itself", { skip }, () => {
   it("the second identical submission is 409 while the first is pending", async () => {
-    const DB = createD1({ through: "0001" });
+    const DB = createD1({ schemaOnly: true });
     const { githubFetch, issues } = githubMock();
     const fields = { name: "Twice Submitted", registrationUrl: "https://twice.example/reg" };
     assert.equal((await submit(envFor(DB), fields, githubFetch)).status, 201);
@@ -142,7 +142,7 @@ describe("pending duplicates from the form itself", { skip }, () => {
   });
 
   it("NFD after NFC, and the same URL under another name, are 409 against the pending row", async () => {
-    const DB = createD1({ through: "0001" });
+    const DB = createD1({ schemaOnly: true });
     const { githubFetch } = githubMock();
     assert.equal((await submit(envFor(DB), { name: "Caf\u00e9 Crit", registrationUrl: "https://crit.example/r" }, githubFetch)).status, 201);
     const nfd = await submit(envFor(DB), { name: "Cafe\u0301 Crit" }, githubFetch);
@@ -155,7 +155,7 @@ describe("pending duplicates from the form itself", { skip }, () => {
   });
 
   it("after the pending row is rejected, the same event can be submitted again", async () => {
-    const DB = createD1({ through: "0001" });
+    const DB = createD1({ schemaOnly: true });
     const { githubFetch } = githubMock();
     assert.equal((await submit(envFor(DB), { name: "Second Chance" }, githubFetch)).status, 201);
     await DB.prepare("UPDATE events SET status = 'rejected'").run();
@@ -172,7 +172,7 @@ describe("pending duplicates from the form itself", { skip }, () => {
   });
 
   it("the stored name keeps the visitor's spelling; only name_key is normalized", async () => {
-    const DB = createD1({ through: "0001" });
+    const DB = createD1({ schemaOnly: true });
     const { githubFetch } = githubMock();
     await submit(envFor(DB), { name: "Cafe\u0301 Crit" }, githubFetch);
     const row = await DB.prepare("SELECT name, name_key FROM events").first();
@@ -184,7 +184,7 @@ describe("pending duplicates from the form itself", { skip }, () => {
 describe("lost race: the unique index answers 409", { skip }, () => {
   // Another request inserts the same event between this request's duplicate read and its write.
   function racingDb(rowFields) {
-    const DB = createD1({ through: "0001" });
+    const DB = createD1({ schemaOnly: true });
     const prepare = DB.prepare;
     let raced = false;
     DB.prepare = (sql) => {

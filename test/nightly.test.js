@@ -57,7 +57,7 @@ function insert(db, overrides) {
 
 describe("nightly R2 export", { skip }, () => {
   it("exports only published events on the events board, grouped by year, in board order, in the year-file key order", async () => {
-    const db = createD1({ through: "0001" });
+    const db = createD1({ schemaOnly: true });
     insert(db, { id: "evt-b", name: "Beta", event_date: "2028-02-01", description: "Bring lights", more_info_url: "https://example.com/i", registration_url: "https://example.com/r", location: "Here" });
     insert(db, { id: "evt-a", name: "Alpha", event_date: "2028-02-01" });
     insert(db, { id: "evt-c", name: "Gamma", event_date: "2026-05-01", source: "seed" });
@@ -80,7 +80,7 @@ describe("nightly R2 export", { skip }, () => {
   });
 
   it("writes a dated snapshot and latest/, as JSON, and deletes latest/ year files that no longer have events", async () => {
-    const db = createD1({ through: "0001" });
+    const db = createD1({ schemaOnly: true });
     insert(db, { id: "evt-a", name: "Alpha", event_date: "2027-02-01" });
     const bucket = memoryBucket({ pageSize: 1 });
     await bucket.put("latest/events/2019.json", "[]\n");
@@ -100,7 +100,7 @@ describe("nightly R2 export", { skip }, () => {
 
   it("an empty board exports an index with no years", async () => {
     const bucket = memoryBucket();
-    await exportToR2({ DB: createD1({ through: "0001" }), BACKUPS: bucket }, { now });
+    await exportToR2({ DB: createD1({ schemaOnly: true }), BACKUPS: bucket }, { now });
     assert.equal(bucket.text("latest/events/index.json"), '{\n  "years": []\n}\n');
   });
 
@@ -118,7 +118,7 @@ describe("nightly R2 export", { skip }, () => {
 
 describe("nightly idempotency prune", { skip }, () => {
   it(`deletes records older than ${IDEMPOTENCY_RETENTION_DAYS} days and keeps the rest`, async () => {
-    const db = createD1({ through: "0001" });
+    const db = createD1({ schemaOnly: true });
     const put = (key, createdAt) =>
       db.sqlite
         .prepare("INSERT INTO idempotency_keys (actor, key, request_hash, response_status, response_body, created_at) VALUES ('admin:owner', ?, 'h', 200, '{}', ?)")
@@ -134,7 +134,7 @@ describe("nightly idempotency prune", { skip }, () => {
 
 describe("runNightly", { skip }, () => {
   it("runs every job, and one failing job neither stops the others nor goes unreported", async () => {
-    const db = createD1({ through: "0001" });
+    const db = createD1({ schemaOnly: true });
     insert(db, { id: "evt-a", name: "Alpha", event_date: "2027-02-01" });
     const bucket = memoryBucket();
     bucket.put = async () => {
@@ -146,7 +146,7 @@ describe("runNightly", { skip }, () => {
   });
 
   it("is what the scheduled handler runs", async () => {
-    const db = createD1({ through: "0001" });
+    const db = createD1({ schemaOnly: true });
     const bucket = memoryBucket();
     const waited = [];
     await worker.scheduled({ cron: "17 3 * * *" }, { DB: db, BACKUPS: bucket }, { waitUntil: (p) => waited.push(p) });

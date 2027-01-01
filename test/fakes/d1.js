@@ -70,12 +70,19 @@ export function d1Error(error) {
   return new Error(`D1_ERROR: ${message}: ${code}`, { cause: new Error(message) });
 }
 
-/** The migration files, sorted, optionally only up to a prefix such as "0001". */
-export function migrationFiles({ through } = {}) {
+/** Migrations that only load data (the year-file import), skipped by `schemaOnly`. */
+export const DATA_MIGRATIONS = Object.freeze(["0002_import_year_files.sql"]);
+
+/**
+ * The migration files, sorted, optionally only up to a prefix such as "0001", or every schema
+ * migration without the data-only ones.
+ */
+export function migrationFiles({ through, schemaOnly = false } = {}) {
   return readdirSync(MIGRATIONS_DIR)
     .filter((name) => name.endsWith(".sql"))
     .sort()
-    .filter((name) => !through || name.slice(0, through.length) <= through);
+    .filter((name) => !through || name.slice(0, through.length) <= through)
+    .filter((name) => !schemaOnly || !DATA_MIGRATIONS.includes(name));
 }
 
 function checkBindValue(value) {
@@ -100,16 +107,17 @@ function plainValue(value) {
 /**
  * Create a fresh in-memory D1 database.
  *
- * @param {{ through?: string, migrations?: boolean }} [options]
- *   through: apply migrations up to this prefix ("0001" = schema only, no imported rows).
+ * @param {{ through?: string, schemaOnly?: boolean, migrations?: boolean }} [options]
+ *   through: apply migrations up to this prefix ("0001" = the first schema only).
+ *   schemaOnly: the current schema (every migration but the data-only ones), no imported rows.
  *   migrations: false for an empty database.
  */
-export function createD1({ through, migrations = true } = {}) {
+export function createD1({ through, schemaOnly = false, migrations = true } = {}) {
   if (!sqlite) throw new Error("node:sqlite is not available; skip D1 tests with { skip: !hasSqlite }");
   const db = new sqlite.DatabaseSync(":memory:");
   db.exec("PRAGMA foreign_keys = ON");
   if (migrations) {
-    for (const file of migrationFiles({ through })) {
+    for (const file of migrationFiles({ through, schemaOnly })) {
       db.exec(readFileSync(path.join(MIGRATIONS_DIR, file), "utf8"));
     }
   }

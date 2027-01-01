@@ -51,9 +51,11 @@ paths:
       summary: Published events for a board and date range
       description: |
         Published events only, sorted by `eventDate`, then `name`, then `id` (D-5). `from` and `to`
-        are inclusive.
-        - Neither bound: `from` defaults to today in UTC. The board client always sends its own
-          local `from`.
+        are inclusive. `from` bounds the event's last day and `to` its first day, so a multi-day
+        event is included while it is still running on `from` (its `endDate`, else `eventDate`, is
+        on or after `from`) and once it has started by `to`.
+        - Neither bound: `from` defaults to today in UTC. So an event stays upcoming through its
+          `endDate`. The board client always sends its own local `from`.
         - Only `to`: no lower bound, so past events up to `to` are included (filterEvents parity).
         - Only `from`: no upper bound.
 
@@ -171,7 +173,10 @@ paths:
            `detail.issues` lists every problem, date problems last): `eventDate` must not be
            before the earliest "today" on Earth (UTC-12, so a same-day event is accepted from any
            time zone), and `registrationDeadline` must be on or before `eventDate`. These two
-           rules apply to new submissions only, not at publish.
+           rules apply to new submissions only, not at publish. The optional `endDate` rules are
+           part of `submissionIssues` (they apply at publish too): on or after `eventDate`
+           ("The end date must be on or after the event date.") and at most 14 days in all,
+           counting both ends ("An event can run for at most 14 days.").
         3. Rejects an exact duplicate of a **pending or published** event on the same board and
            date (409 `duplicate`; same NFKC name key, or same registration URL key;
            `detail.match` is `name` or `url`). The partial unique indexes turn a lost race into
@@ -564,12 +569,20 @@ components:
     Event:
       description: Today's public event shape, plus `sport`. The board ignores fields it does not use.
       type: object
-      required: [id, sport, name, eventDate, registrationDeadline, cost, category, source]
+      required: [id, sport, name, eventDate, endDate, registrationDeadline, cost, category, source]
       properties:
         id: { type: string, example: evt-0fefa948 }
         sport: { type: string, example: cycling }
         name: { type: string, maxLength: 120 }
         eventDate: { $ref: "#/components/schemas/IsoDate" }
+        endDate:
+          description: >-
+            The last day of a multi-day event (inclusive, `end_date`), or null for a one-day event.
+            Always present. When set, it is on or after `eventDate` and at most 13 days later
+            (14 days in all).
+          oneOf:
+            - { $ref: "#/components/schemas/IsoDate" }
+            - { type: "null" }
         registrationDeadline: { $ref: "#/components/schemas/IsoDate" }
         cost: { type: string, maxLength: 40, description: Free text (`cost_text`). }
         category: { type: string, description: "One of the categories for `sport` (`public/lib/categories.js`)." }
@@ -583,6 +596,7 @@ components:
         sport: cycling
         name: Sea Otter Classic — Gran Fondo
         eventDate: "2027-04-18"
+        endDate: null
         registrationDeadline: "2027-04-01"
         cost: "$95–$145"
         category: Road
@@ -605,6 +619,14 @@ components:
           description: "`local` returns 400 `invalid_submission` while D-8 holds."
         name: { type: string, minLength: 1, maxLength: 120 }
         eventDate: { $ref: "#/components/schemas/IsoDate" }
+        endDate:
+          description: >-
+            Optional last day of a multi-day event (inclusive). Omitted, null or blank means a
+            one-day event. On or after `eventDate`, at most 14 days in all.
+          oneOf:
+            - { $ref: "#/components/schemas/IsoDate" }
+            - { type: "null" }
+            - { type: string, maxLength: 0 }
         registrationDeadline: { $ref: "#/components/schemas/IsoDate" }
         cost: { type: string, minLength: 1, maxLength: 40 }
         category: { type: string, description: "Must be in the categories for `sport`." }
