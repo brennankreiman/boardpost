@@ -425,9 +425,13 @@ paths:
         certs, `iss` = `ACCESS_TEAM_DOMAIN`, `aud` includes `ACCESS_AUD`, `exp`/`nbf` with 60 s leeway, an
         `email` claim, and the email on `ADMIN_EMAILS` when that is set. It fails closed. 401
         `unauthorized` means the token is missing or invalid. 403 `forbidden` means the email isn't on
-        `ADMIN_EMAILS`, and 403 `admin_unconfigured` means the env has no Access config. Responses are
-        `Cache-Control: no-store` and `X-Robots-Tag: noindex`, and are never edge-cached. Unknown
-        `/api/admin/*` paths are 404 only after sign-in.
+        `ADMIN_EMAILS`, and 403 `admin_unconfigured` means the env has no Access config. 503
+        `admin_unavailable` means the team certs can't be fetched. Identity comes only from the
+        verified `email` claim; `Cf-Access-Authenticated-User-Email` is ignored, and a service token
+        (no email) is denied. After sign-in, any method other than GET/HEAD on `/api/admin/*` must be
+        same-origin (`Sec-Fetch-Site: same-origin`, else a matching `Origin`), or it gets 403
+        `cross_origin`. Every status is `Cache-Control: no-store` and `X-Robots-Tag: noindex`, has no
+        CORS headers, and is never edge-cached. Unknown `/api/admin/*` paths are 404 only after sign-in.
       security: [{ cloudflareAccess: [] }]
       responses:
         "200":
@@ -442,6 +446,7 @@ paths:
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "405": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
 
   /api/{unknown}:
     description: Any other `/api` path, any method. The Worker runs first for `/api` and `/api/*`.

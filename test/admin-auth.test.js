@@ -9,6 +9,7 @@ import {
   verifyAccess,
 } from "../worker/admin/access.js";
 import { handleAdmin, isAdminApiPath, isAdminPagePath } from "../worker/admin/index.js";
+import { isSameOriginRequest } from "../worker/admin/same-origin.js";
 import { routeRequest } from "../worker/router.js";
 import worker from "../worker/index.js";
 
@@ -191,9 +192,76 @@ describe("verifyAccess", () => {
     assert.equal(server.calls.length, 1);
   });
 
-  it("fails closed when the certs endpoint is down and nothing is cached", async () => {
-    const down = { fetch: async () => new Response("no", { status: 502 }) };
-    await rejects(verifyAccess(request("/admin", await sign(key1)), env(), opts(down)), "invalid_token", /certs/);
+  it("fails closed (unavailable) when the certs fetch fails, times out or isn't JSON", async () => {
+    const failures = [
+      async () => new Response("no", { status: 502 }),
+      async () => new Response("<html>", { status: 200, headers: { "Content-Type": "text/html" } }),
+      async () => Response.json({ keys: [] }),
+      async () => {
+        throw new DOMException("The operation timed out.", "TimeoutError");
+      },
+    ];
+    for (const fetchFn of failures) {
+      clearAccessKeyCache();
+      await rejects(verifyAccess(request("/admin", await sign(key1)), env(), { now: () => clock.ms, fetch: fetchFn }), "unavailable", /certs/);
+    }
+  });
+
+  it("a failed certs fetch is throttled and never cached as usable; it recovers once the endpoint is back", async () => {
+    const server = certsServer(key1);
+    let up = false;
+    const flaky = { fetch: async (url) => (up ? server.fetch(url) : new Response("down", { status: 503 })) };
+    const token = await sign(key1);
+    await rejects(verifyAccess(request("/admin", token), env(), opts(flaky)), "unavailable");
+    up = true;
+    // Within the throttle window: no new fetch, still denied.
+    await rejects(verifyAccess(request("/admin", token), env(), opts(flaky)), "unavailable");
+    assert.equal(server.calls.length, 0);
+    clock.ms += REFETCH_MIN_MS;
+    assert.ok(await verifyAccess(request("/admin", token), env(), opts(flaky)));
+    assert.equal(server.calls.length, 1);
+  });
+
+  it("the certs URL comes from config, never from the token's iss", async () => {
+    const server = certsServer(key1);
+    const token = await sign(key1, { iss: "https://evil.cloudflareaccess.com" });
+    await rejects(verifyAccess(request("/admin", token), env(), opts(server)), "invalid_token", /iss/);
+    assert.deepEqual(server.calls, [`${TEAM}/cdn-cgi/access/certs`]);
+  });
+
+  it("rejects a token issued in the future (iat), allowing the leeway", async () => {
+    const server = certsServer(key1);
+    assert.ok(await verifyAccess(request("/admin", await sign(key1, { iat: NOW + LEEWAY_SECONDS - 5 })), env(), opts(server)));
+    await rejects(verifyAccess(request("/admin", await sign(key1, { iat: NOW + LEEWAY_SECONDS + 5 })), env(), opts(server)), "invalid_token", /iat/);
+  });
+
+  it("denies an Access service token (common_name, no email)", async () => {
+    const token = await sign(key1, { email: undefined, common_name: "svc.access", type: "app" });
+    await rejects(verifyAccess(request("/admin", token), env(), opts(certsServer(key1))), "invalid_token", /email/);
+  });
+
+  it("identity comes only from the token: Cf-Access-Authenticated-User-Email is ignored", async () => {
+    const server = certsServer(key1);
+    const spoof = { headers: { "Cf-Access-Authenticated-User-Email": "attacker@example.com" } };
+    await rejects(verifyAccess(request("/admin", null, spoof), env(), opts(server)), "missing_token");
+    const identity = await verifyAccess(request("/admin", await sign(key1), spoof), env(), opts(server));
+    assert.equal(identity.email, "owner@example.com");
+  });
+
+  it("rejects another Access app in the same team (same iss, other aud) and an aud array without ours", async () => {
+    const server = certsServer(key1);
+    for (const aud of ["other-app-aud", ["a", "b"], [], undefined]) {
+      await rejects(verifyAccess(request("/admin", await sign(key1, { aud })), env(), opts(server)), "invalid_token", /aud/);
+    }
+  });
+
+  it("rejects HS256 signed with the public key as the HMAC secret (alg confusion)", async () => {
+    const secret = new TextEncoder().encode(JSON.stringify(key1.jwk));
+    const hmac = await crypto.subtle.importKey("raw", secret, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+    const input = `${b64json({ alg: "HS256", kid: key1.kid })}.${b64json({ iss: TEAM, aud: [AUD], email: "a@b.c", exp: NOW + 600 })}`;
+    const sig = await crypto.subtle.sign("HMAC", hmac, new TextEncoder().encode(input));
+    const token = `${input}.${b64url(new Uint8Array(sig))}`;
+    await rejects(verifyAccess(request("/admin", token), env(), opts(certsServer(key1))), "invalid_token", /alg/);
   });
 
   it("ADMIN_EMAILS, when set, is a second check (case-insensitive)", async () => {
@@ -260,7 +328,7 @@ describe("handleAdmin", () => {
 
   it("whoami refuses other methods", async (t) => {
     t.mock.method(console, "log", () => {});
-    const res = await handleAdmin(request("/api/admin/whoami", await sign(key1), { method: "POST" }), env(), opts(certsServer(key1)));
+    const res = await handleAdmin(request("/api/admin/whoami", await sign(key1), { method: "POST", headers: { Origin: HOST } }), env(), opts(certsServer(key1)));
     assert.equal(res.status, 405);
     assertPrivate(res);
   });
@@ -314,6 +382,122 @@ describe("handleAdmin", () => {
     assert.deepEqual(assets.calls, ["/admin"]);
     assertPrivate(res);
     assert.equal(res.headers.get("ETag"), null);
+  });
+});
+
+describe("admin hardening", () => {
+  it("503 admin_unavailable (no-store, Retry-After) on the API and a 503 page when the certs are unreachable", async (t) => {
+    t.mock.method(console, "log", () => {});
+    const down = { now: () => clock.ms, fetch: async () => new Response("down", { status: 500 }) };
+    const token = await sign(key1);
+    const api = await handleAdmin(request("/api/admin/whoami", token), env(), down);
+    assert.equal(api.status, 503);
+    assert.equal((await api.json()).error.code, "admin_unavailable");
+    assert.equal(api.headers.get("Retry-After"), "30");
+    assertPrivate(api);
+    const page = await handleAdmin(request("/admin", token), env({ ASSETS: fakeAssets() }), down);
+    assert.equal(page.status, 503);
+    assertPrivate(page);
+  });
+
+  it("whoami: PUT, DELETE and OPTIONS are never a CORS success; same-origin POST is 405", async (t) => {
+    t.mock.method(console, "log", () => {});
+    const server = certsServer(key1);
+    const token = await sign(key1);
+    const cors = { Origin: "https://evil.example", "Access-Control-Request-Method": "POST" };
+    for (const method of ["PUT", "DELETE", "OPTIONS", "PATCH"]) {
+      for (const headers of [cors, { Origin: HOST }]) {
+        const res = await handleAdmin(request("/api/admin/whoami", token, { method, headers }), env(), opts(server));
+        assert.ok([403, 405].includes(res.status), `${method} ${res.status}`);
+        assertPrivate(res);
+        for (const name of res.headers.keys()) assert.ok(!name.startsWith("access-control-"), name);
+      }
+    }
+    const same = await handleAdmin(request("/api/admin/whoami", token, { method: "POST", headers: { Origin: HOST } }), env(), opts(server));
+    assert.equal(same.status, 405);
+  });
+
+  it("signed-in state-changing requests must be same-origin (Sec-Fetch-Site, else Origin)", async (t) => {
+    t.mock.method(console, "log", () => {});
+    const server = certsServer(key1);
+    const token = await sign(key1);
+    const cases = [
+      [{ "Sec-Fetch-Site": "cross-site", Origin: HOST }, 403],
+      [{ "Sec-Fetch-Site": "same-site" }, 403],
+      [{ Origin: "https://evil.example" }, 403],
+      [{ Origin: "null" }, 403],
+      [{}, 403],
+      [{ "Sec-Fetch-Site": "same-origin" }, 404],
+      [{ Origin: HOST }, 404],
+    ];
+    for (const [headers, status] of cases) {
+      const res = await handleAdmin(request("/api/admin/anything", token, { method: "POST", headers }), env(), opts(server));
+      assert.equal(res.status, status, JSON.stringify(headers));
+      if (status === 403) assert.equal((await res.json()).error.code, "cross_origin");
+      assertPrivate(res);
+    }
+  });
+
+  it("isSameOriginRequest lets safe methods through", () => {
+    assert.ok(isSameOriginRequest(new Request(`${HOST}/api/admin/x`, { headers: { Origin: "https://evil.example" } })));
+    assert.ok(isSameOriginRequest(new Request(`${HOST}/api/admin/x`, { method: "HEAD" })));
+    assert.ok(!isSameOriginRequest(new Request(`${HOST}/api/admin/x`, { method: "POST" })));
+  });
+
+  it("never logs the token", async (t) => {
+    const logs = t.mock.method(console, "log", () => {});
+    const server = certsServer(key1);
+    const good = await sign(key1);
+    const bad = await sign(stranger);
+    await handleAdmin(request("/api/admin/whoami", good), env(), opts(server));
+    await handleAdmin(request("/api/admin/whoami", bad), env(), opts(server));
+    await handleAdmin(request("/api/admin/whoami", null, { headers: { Cookie: `CF_Authorization=${good}` } }), env(), opts(server));
+    const all = logs.mock.calls.map((c) => c.arguments.join(" ")).join("\n");
+    for (const token of [good, bad]) for (const part of token.split(".")) assert.ok(!all.includes(part));
+  });
+
+  it("an admin JWT doesn't open the moderation API, and the moderation Bearer token doesn't open /api/admin", async (t) => {
+    t.mock.method(console, "log", () => {});
+    t.mock.method(console, "error", () => {});
+    const token = await sign(key1);
+    const modEnv = { ASSETS: fakeAssets(), MODERATION_TOKEN: "bot-secret", MODERATION_ADMIN_TOKEN: "admin-secret" };
+    const mod = await worker.fetch(request("/api/moderation/pending", token), modEnv, { waitUntil() {} });
+    assert.equal(mod.status, 401);
+    const admin = await handleAdmin(
+      request("/api/admin/whoami", null, { headers: { Authorization: "Bearer admin-secret" } }),
+      env(modEnv),
+      opts(certsServer(key1))
+    );
+    assert.equal(admin.status, 401);
+  });
+
+  it("odd paths never reach the admin handler unauthenticated", async () => {
+    const reached = [];
+    const assets = fakeAssets();
+    const handlers = {
+      submissions: async () => new Response(),
+      admin: async (req) => (reached.push(new URL(req.url).pathname), new Response("gate", { status: 401 })),
+    };
+    const variants = [
+      "/API/admin/whoami",
+      "/api/Admin/whoami",
+      "/api/admin/../admin/whoami",
+      "/api/admin%2Fwhoami",
+      "//api/admin/whoami",
+      "/api/admin/whoami/",
+      "/api/%61dmin/whoami",
+      "/Admin",
+      "/admin/../admin",
+    ];
+    for (const p of variants) {
+      const res = await routeRequest(new Request(`${HOST}${p}`), { ASSETS: assets }, handlers);
+      const path = new URL(`${HOST}${p}`).pathname;
+      // Either the admin gate saw it (same auth as any admin path), or it isn't an admin path
+      // at all and got a 404 (API) or went to the assets layer (which has no admin files).
+      if (reached.at(-1) === path) assert.equal(res.status, 401, p);
+      else assert.ok(res.status === 404 || assets.calls.includes(path), p);
+    }
+    assert.deepEqual(reached, ["/api/admin/whoami", "/api/admin/whoami/", "/admin"]);
   });
 });
 

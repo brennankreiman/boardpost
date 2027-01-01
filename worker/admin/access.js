@@ -9,8 +9,16 @@
  *   Keys are cached per team domain and refetched when a token names an unknown kid (Access
  *   rotates keys), at most once per REFETCH_MIN_MS so forged kids can't hammer the endpoint.
  * - iss is the team domain, aud includes ACCESS_AUD (the Access application's audience tag).
- * - exp and nbf hold, with LEEWAY_SECONDS of clock skew.
- * - an email claim is present. If ADMIN_EMAILS is set, the email must also be on that list.
+ * - exp and nbf hold, and iat is not in the future, with LEEWAY_SECONDS of clock skew.
+ * - an email claim is present (an Access service token has none, so it is denied). If
+ *   ADMIN_EMAILS is set, the email must also be on that list.
+ *
+ * Identity comes only from the verified token's email claim. Headers such as
+ * Cf-Access-Authenticated-User-Email are never read. The alg is fixed by the verifier (RS256),
+ * and the certs URL comes from config, never from the token. Tokens are never logged.
+ *
+ * If the certs can't be fetched and no keys are cached, verification fails with "unavailable"
+ * (503). Failed fetches are throttled like refetches and never cached as "no keys".
  *
  * Config is plain vars (not secrets) per env in wrangler.jsonc: ACCESS_TEAM_DOMAIN, ACCESS_AUD and
  * optional ADMIN_EMAILS (comma-separated). Missing config fails closed.
@@ -19,19 +27,23 @@
 export const LEEWAY_SECONDS = 60;
 export const KEY_CACHE_TTL_MS = 60 * 60 * 1000;
 export const REFETCH_MIN_MS = 30 * 1000;
+export const CERTS_TIMEOUT_MS = 5000;
 export const ACCESS_HEADER = "Cf-Access-Jwt-Assertion";
 export const ACCESS_COOKIE = "CF_Authorization";
 
 // Per isolate: team origin -> { keys: Map<kid, CryptoKey>, fetchedAt }.
 const keyCache = new Map();
+// Per isolate: team origin -> time of the last failed certs fetch.
+const failedAt = new Map();
 
 /** Test hook: forget cached keys. */
 export function clearAccessKeyCache() {
   keyCache.clear();
+  failedAt.clear();
 }
 
 export class AccessError extends Error {
-  /** @param {"unconfigured" | "missing_token" | "invalid_token" | "forbidden"} code */
+  /** @param {"unconfigured" | "missing_token" | "invalid_token" | "forbidden" | "unavailable"} code */
   constructor(code, detail) {
     super(detail || code);
     this.code = code;
@@ -123,6 +135,9 @@ async function verifyJwt(token, { origin, audience, now, fetchFn }) {
   if (claims.nbf !== undefined && (typeof claims.nbf !== "number" || claims.nbf - LEEWAY_SECONDS > seconds)) {
     throw new AccessError("invalid_token", "nbf");
   }
+  if (claims.iat !== undefined && (typeof claims.iat !== "number" || claims.iat - LEEWAY_SECONDS > seconds)) {
+    throw new AccessError("invalid_token", "iat");
+  }
   return claims;
 }
 
@@ -130,20 +145,27 @@ async function signingKey(origin, kid, now, fetchFn) {
   let entry = keyCache.get(origin);
   const stale = !entry || now - entry.fetchedAt > KEY_CACHE_TTL_MS;
   const unknown = entry && !entry.keys.has(kid) && now - entry.fetchedAt >= REFETCH_MIN_MS;
-  if (stale || unknown) {
+  const recentlyFailed = failedAt.has(origin) && now - failedAt.get(origin) < REFETCH_MIN_MS;
+  if ((stale || unknown) && !recentlyFailed) {
     try {
       entry = { keys: await fetchKeys(origin, fetchFn), fetchedAt: now };
       keyCache.set(origin, entry);
+      failedAt.delete(origin);
     } catch (err) {
+      failedAt.set(origin, now);
       // Keep serving cached keys if a refresh fails; with none cached, fail closed.
-      if (!entry) throw new AccessError("invalid_token", `certs: ${err instanceof Error ? err.message : err}`);
+      if (!entry) throw new AccessError("unavailable", `certs: ${err instanceof Error ? err.message : err}`);
     }
   }
+  if (!entry) throw new AccessError("unavailable", "certs: recent fetch failed");
   return entry.keys.get(kid) || null;
 }
 
 async function fetchKeys(origin, fetchFn) {
-  const response = await fetchFn(`${origin}/cdn-cgi/access/certs`, { headers: { Accept: "application/json" } });
+  const response = await fetchFn(`${origin}/cdn-cgi/access/certs`, {
+    headers: { Accept: "application/json" },
+    signal: AbortSignal.timeout(CERTS_TIMEOUT_MS),
+  });
   if (!response.ok) throw new Error(`HTTP ${response.status}`);
   const body = await response.json();
   const keys = new Map();
