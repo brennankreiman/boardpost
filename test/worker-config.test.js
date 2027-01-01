@@ -82,7 +82,6 @@ describe("wrangler.jsonc deployed envs (resolved by wrangler)", () => {
         // Placeholders until the PO supplies the Access team domain and audience tag.
         ACCESS_TEAM_DOMAIN: "",
         ACCESS_AUD: "",
-        ADMIN_EMAILS: "",
       },
       secrets: { required: [] },
       d1_databases: [
@@ -108,7 +107,6 @@ describe("wrangler.jsonc deployed envs (resolved by wrangler)", () => {
         // Placeholders until the PO supplies the Access team domain and audience tag.
         ACCESS_TEAM_DOMAIN: "",
         ACCESS_AUD: "",
-        ADMIN_EMAILS: "",
       },
       secrets: { required: ["GITHUB_TOKEN"] },
       d1_databases: [

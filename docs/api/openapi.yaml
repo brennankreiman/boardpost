@@ -423,7 +423,7 @@ paths:
         Every `/api/admin/*` and `/admin*` request must carry a valid Cloudflare Access JWT
         (`Cf-Access-Jwt-Assertion` header, or the `CF_Authorization` cookie): RS256 against the team's
         certs, `iss` = `ACCESS_TEAM_DOMAIN`, `aud` includes `ACCESS_AUD`, `exp`/`nbf` with 60 s leeway, an
-        `email` claim, and the email on `ADMIN_EMAILS` when that is set. It fails closed. 401
+        `email` claim, and the email on `ADMIN_EMAILS` (an optional Worker secret) when that is set. It fails closed. 401
         `unauthorized` means the token is missing or invalid. 403 `forbidden` means the email isn't on
         `ADMIN_EMAILS`, and 403 `admin_unconfigured` means the env has no Access config. 503
         `admin_unavailable` means the team certs can't be fetched. Identity comes only from the

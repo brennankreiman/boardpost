@@ -20,8 +20,9 @@
  * If the certs can't be fetched and no keys are cached, verification fails with "unavailable"
  * (503). Failed fetches are throttled like refetches and never cached as "no keys".
  *
- * Config is plain vars (not secrets) per env in wrangler.jsonc: ACCESS_TEAM_DOMAIN, ACCESS_AUD and
- * optional ADMIN_EMAILS (comma-separated). Missing config fails closed.
+ * Config: ACCESS_TEAM_DOMAIN and ACCESS_AUD are plain vars per env in wrangler.jsonc (not secrets;
+ * missing config fails closed). ADMIN_EMAILS (comma-separated, optional) is a Worker secret set by
+ * the product owner, never a var: the repo is public. Unset means no allowlist.
  */
 
 export const LEEWAY_SECONDS = 60;

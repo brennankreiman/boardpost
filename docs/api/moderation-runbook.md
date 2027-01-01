@@ -154,6 +154,21 @@ The script runs wrangler for you:
 
 So your wrangler login needs read access to the bucket and write access to the database. Without `--remote` the script works on the local dev database and bucket (`wrangler dev --local`); that is how it is tested.
 
+## 6. Admin area sign-in (Cloudflare Access)
+
+The browser admin area (`/admin`, `/api/admin/*`) is signed in with Cloudflare Access, and the Worker verifies the Access token on every request (`worker/admin/access.js`). Until the env is set up, every admin path refuses every request.
+
+1. **Access application:** in Zero Trust, create an Access application that covers `/admin*` **and** `/api/admin/*` on the env's host, with a policy that allows only your email (one-time PIN).
+2. **Team domain and audience tag:** these are not secrets. They go in `wrangler.jsonc` as the env's `ACCESS_TEAM_DOMAIN` (`<team>.cloudflareaccess.com`) and `ACCESS_AUD` (the application's audience tag), through a normal PR.
+3. **Optional email allowlist, as a secret:** `ADMIN_EMAILS` is a second check on top of the Access policy: a comma-separated list of emails allowed in the admin area. It is a **Worker secret, never a var**, because the repo is public. Set it per env:
+
+   ```sh
+   npx wrangler secret put ADMIN_EMAILS --env staging
+   npx wrangler secret put ADMIN_EMAILS --env production
+   ```
+
+   Unset means no extra allowlist: anyone the Access policy lets in is an admin. To remove it later, run `npx wrangler secret delete ADMIN_EMAILS --env <env>`. Don't add `ADMIN_EMAILS` to `vars` in `wrangler.jsonc`: a var with the same name would clash with the secret, and `test/admin-auth.test.js` refuses it.
+
 ## Notes
 
 - **Idempotency-Key:**

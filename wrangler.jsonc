@@ -47,9 +47,9 @@
     // Core kill switch for bot publishing (D-3 item 8). Only the product owner changes it.
     "BOT_PUBLISH_ENABLED": "false",
     // Admin sign-in (Cloudflare Access). Empty locally: /admin* refuses every request.
+    // ADMIN_EMAILS is an optional Worker secret, never a var (docs/api/moderation-runbook.md).
     "ACCESS_TEAM_DOMAIN": "",
-    "ACCESS_AUD": "",
-    "ADMIN_EMAILS": ""
+    "ACCESS_AUD": ""
   },
   "secrets": {
     "required": ["GITHUB_TOKEN"]
@@ -96,11 +96,11 @@
         "BOT_PUBLISH_ENABLED": "false",
         // Admin sign-in (Cloudflare Access; worker/admin/access.js). Not secrets: the team domain
         // (<team>.cloudflareaccess.com) and the Access application's audience tag. Empty means
-        // not set up, and /admin* and /api/admin/* refuse everyone. ADMIN_EMAILS (comma-separated)
-        // is an optional second check on top of the Access policy.
+        // not set up, and /admin* and /api/admin/* refuse everyone. The optional email allowlist,
+        // ADMIN_EMAILS, is a Worker secret, never a var here: this repo is public. It stays out of
+        // secrets.required because unset means no allowlist (docs/api/moderation-runbook.md).
         "ACCESS_TEAM_DOMAIN": "",
-        "ACCESS_AUD": "",
-        "ADMIN_EMAILS": ""
+        "ACCESS_AUD": ""
       },
       "secrets": {
         "required": []
@@ -140,11 +140,11 @@
         "BOT_PUBLISH_ENABLED": "false",
         // Admin sign-in (Cloudflare Access; worker/admin/access.js). Not secrets: the team domain
         // (<team>.cloudflareaccess.com) and the Access application's audience tag. Empty means
-        // not set up, and /admin* and /api/admin/* refuse everyone. ADMIN_EMAILS (comma-separated)
-        // is an optional second check on top of the Access policy.
+        // not set up, and /admin* and /api/admin/* refuse everyone. The optional email allowlist,
+        // ADMIN_EMAILS, is a Worker secret, never a var here: this repo is public. It stays out of
+        // secrets.required because unset means no allowlist (docs/api/moderation-runbook.md).
         "ACCESS_TEAM_DOMAIN": "",
-        "ACCESS_AUD": "",
-        "ADMIN_EMAILS": ""
+        "ACCESS_AUD": ""
       },
       "secrets": {
         "required": ["GITHUB_TOKEN"]
