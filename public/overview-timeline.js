@@ -8,10 +8,8 @@
  * CSSOM (data-x, data-w, data-lane), so no style attributes are needed under the CSP.
  */
 
-import { categoryKey } from "./event-display.js";
-
-/** The longest event a bar spans (matches the API's end_date rule). */
-export const MAX_SPAN_DAYS = 14;
+import { categoryKey, eventDatesText } from "./event-display.js";
+import { eventLengthDays, lastEventDay } from "./lib/end-date.js";
 /** Narrowest bar, so a one-day event is still visible and tappable-ish on a long range. */
 export const MIN_BAR_PX = 9;
 /** Bars closer than this stack into the next lane. */
@@ -20,10 +18,8 @@ export const BAR_GAP_PX = 2;
 export const MIN_MONTH_PX = { wide: 72, narrow: 96 };
 
 const DAY_MS = 86400000;
-const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const shortFmt = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" });
 const longFmt = new Intl.DateTimeFormat("en-US", { month: "long", year: "numeric", timeZone: "UTC" });
-const dayFmt = new Intl.DateTimeFormat("en-US", { weekday: "short", month: "short", day: "numeric", timeZone: "UTC" });
 
 function utcDay(iso) {
   const [y, m, d] = String(iso).split("-").map(Number);
@@ -35,18 +31,14 @@ function escapeAttr(value) {
 }
 
 /**
- * An event's dates on the line. `endDate` is optional; a missing, malformed, earlier, or
- * longer-than-MAX_SPAN_DAYS end date falls back to a one-day event.
+ * An event's dates on the line, by the shared end-date rules (public/lib/end-date.js), so the
+ * line agrees with the server: a missing, malformed, earlier or too-long endDate is one day.
  * @returns {{ start: string, end: string, days: number }}
  */
 export function eventSpan(event) {
   const start = event.eventDate;
-  const end = event.endDate;
-  if (typeof end === "string" && ISO_DATE.test(end) && end >= start) {
-    const days = Math.round((utcDay(end) - utcDay(start)) / DAY_MS) + 1;
-    if (days <= MAX_SPAN_DAYS) return { start, end, days };
-  }
-  return { start, end: start, days: 1 };
+  const end = lastEventDay(event);
+  return { start, end, days: eventLengthDays(start, end) };
 }
 
 /**
@@ -162,8 +154,5 @@ export function overviewInnerHtml(layout) {
 
 /** The hover card's text for a bar: name, date or date range, category and place. */
 export function overviewCardText(event) {
-  const span = eventSpan(event);
-  const when =
-    span.days === 1 ? dayFmt.format(new Date(utcDay(span.start))) : `${dayFmt.format(new Date(utcDay(span.start)))} – ${dayFmt.format(new Date(utcDay(span.end)))}`;
-  return { name: event.name, detail: [when, event.category, event.location].filter(Boolean).join(" · ") };
+  return { name: event.name, detail: [eventDatesText(event), event.category, event.location].filter(Boolean).join(" · ") };
 }

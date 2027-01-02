@@ -15,26 +15,31 @@ export const DATE_FIELD_COPY = Object.freeze({
   registrationDeadline: DATE_ISSUES.deadlineAfterEvent,
 });
 
-// Issue strings from submissionDateIssues, mapped to the field they belong to.
+// Issue strings from submissionDateIssues and the end-date rules, mapped to their field. The
+// field shows the issue string itself (End date has two: before the event, and too long).
 const ISSUE_FIELDS = Object.freeze({
   [DATE_ISSUES.eventDatePast]: "eventDate",
   [DATE_ISSUES.deadlineAfterEvent]: "registrationDeadline",
+  [DATE_ISSUES.endBeforeEvent]: "endDate",
+  [DATE_ISSUES.endTooLong]: "endDate",
 });
+
+const FIELD_ORDER = ["eventDate", "endDate", "registrationDeadline"];
 
 /**
  * Field errors for the date issues in `issues`, in field order. Other issues are ignored, so the
  * caller can fall back to the general form note for them.
  * @param {unknown} issues
- * @returns {{ eventDate?: string, registrationDeadline?: string }}
+ * @returns {{ eventDate?: string, endDate?: string, registrationDeadline?: string }}
  */
 export function dateFieldErrors(issues) {
   const errors = {};
   for (const issue of Array.isArray(issues) ? issues : []) {
     const field = ISSUE_FIELDS[issue];
-    if (field) errors[field] = DATE_FIELD_COPY[field];
+    if (field && !errors[field]) errors[field] = issue;
   }
   const ordered = {};
-  for (const field of ["eventDate", "registrationDeadline"]) {
+  for (const field of FIELD_ORDER) {
     if (errors[field]) ordered[field] = errors[field];
   }
   return ordered;

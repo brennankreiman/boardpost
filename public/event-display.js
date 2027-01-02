@@ -5,6 +5,8 @@
  * every rule here is unit-tested with node:test. app.js passes in today's local date.
  */
 
+import { lastEventDay } from "./lib/end-date.js";
+
 export const CLOSES_SOON_DAYS = 14;
 export const SITE_TITLE = "boardpost: upcoming events, posted in one place";
 
@@ -100,6 +102,34 @@ export function rowEventDate(iso) {
   return weekdayFmt.format(new Date(utcDay(iso)));
 }
 
+const weekdayOnlyFmt = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
+const monthDayFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+
+/**
+ * An event's dates as one phrase. One day: "Sun, Apr 18" on a row, "Apr 18, 2027" in the detail
+ * (as before). Several days (a valid endDate, via lastEventDay): "Sat–Sun, Apr 17–18",
+ * "Fri–Sun, Apr 30–May 2", and with the year in the detail ("Sat–Sun, Apr 17–18, 2027"). A range
+ * across a year end always names both years.
+ * @param {{ eventDate: string, endDate?: string|null }} event
+ * @param {{ year?: boolean }} options `year: true` for the detail, false for rows and the timeline card.
+ */
+export function eventDatesText(event, { year = false } = {}) {
+  const start = event.eventDate;
+  const end = lastEventDay(event);
+  const startDate = new Date(utcDay(start));
+  if (end === start) return year ? dayYearFmt.format(startDate) : weekdayFmt.format(startDate);
+  const endDate = new Date(utcDay(end));
+  const weekdays = `${weekdayOnlyFmt.format(startDate)}–${weekdayOnlyFmt.format(endDate)}`;
+  if (start.slice(0, 4) !== end.slice(0, 4)) {
+    return `${weekdays}, ${dayYearFmt.format(startDate)}–${dayYearFmt.format(endDate)}`;
+  }
+  const days =
+    start.slice(0, 7) === end.slice(0, 7)
+      ? `${monthDayFmt.format(startDate)}–${Number(end.slice(8, 10))}`
+      : `${monthDayFmt.format(startDate)}–${monthDayFmt.format(endDate)}`;
+  return `${weekdays}, ${days}${year ? `, ${start.slice(0, 4)}` : ""}`;
+}
+
 /** "Apr 1", or "Dec 29, 2026" when the date falls in a different year from `refIso`. */
 export function rowShortDate(iso, refIso) {
   const date = new Date(utcDay(iso));
@@ -118,14 +148,19 @@ export function categoryKey(category) {
 
 /**
  * Where an event sits on its month's timeline (rows are grouped by event month): the days in
- * that month, the event day, and the register-by day if it falls in the same month (else null).
+ * that month, the event day, how many days it spans in this month (1 for a one-day event),
+ * whether it runs on into the next month, and the register-by day if it falls in the same month
+ * (else null).
  */
 export function monthTimeline(event) {
   const [y, m, d] = event.eventDate.split("-").map(Number);
   const days = new Date(Date.UTC(y, m, 0)).getUTCDate();
   const deadline = event.registrationDeadline;
   const deadlineDay = deadline && deadline.slice(0, 7) === event.eventDate.slice(0, 7) ? Number(deadline.slice(8, 10)) : null;
-  return { days, eventDay: d, deadlineDay };
+  // A multi-day event spans to its last day, cut at the end of the row's month.
+  const last = lastEventDay(event);
+  const lastDay = last.slice(0, 7) === event.eventDate.slice(0, 7) ? Number(last.slice(8, 10)) : days;
+  return { days, eventDay: d, spanDays: lastDay - d + 1, continues: last > `${event.eventDate.slice(0, 7)}-${days}`, deadlineDay };
 }
 
 /** The categories in a list, A to Z, for the timeline legend. */
