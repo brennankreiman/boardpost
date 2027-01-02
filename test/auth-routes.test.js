@@ -5,6 +5,7 @@ import { readFileSync } from "node:fs";
 import {
   AUTH_LIMITS,
   SESSION_COOKIE,
+  SESSION_IDLE_MS,
   SESSION_TOUCH_MS,
   TURNSTILE_TEST_PASS_SECRET,
   TURNSTILE_TEST_SITE_KEY,
@@ -365,6 +366,82 @@ describe("POST /api/auth/logout and GET /api/me", { skip }, () => {
   });
 });
 
+describe("POST /api/auth/logout-all", { skip }, () => {
+  const live = (env, userEmail) =>
+    env.DB.sqlite
+      .prepare("SELECT COUNT(*) AS n FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.email = ? AND s.revoked_at IS NULL")
+      .get(userEmail).n;
+  const meStatus = async (env, session, now = NOW) =>
+    (await call(env, get("/api/me", { Cookie: `${SESSION_COOKIE}=${session}` }), { now })).res.status;
+  const logoutAll = (session, headers = {}) =>
+    post("/api/auth/logout-all", {}, { headers: session ? { Cookie: `${SESSION_COOKIE}=${session}`, ...headers } : headers });
+
+  it("ends every session of the signed-in user, clears the cookie, and leaves other users alone", async (t) => {
+    quiet(t);
+    const env = stagingEnv();
+    const phone = (await signIn(env)).session;
+    const laptop = (await signIn(env)).session;
+    const other = (await signIn(env, "other@example.com")).session;
+    assert.notEqual(phone, laptop);
+    assert.equal(live(env, "rider@example.com"), 2);
+
+    const out = await call(env, logoutAll(phone));
+    assert.deepEqual([out.res.status, out.body], [204, null]);
+    assert.equal(out.cookie, `${SESSION_COOKIE}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`);
+    assert.equal(live(env, "rider@example.com"), 0);
+    assert.equal(await meStatus(env, phone), 401);
+    assert.equal(await meStatus(env, laptop), 401, "the other device is signed out too");
+    assert.equal(await meStatus(env, other), 200, "another user's session stays");
+    assert.equal(live(env, "other@example.com"), 1);
+  });
+
+  it("signed out, or with a dead cookie: still 204 and a cleared cookie, and nothing is ended", async (t) => {
+    quiet(t);
+    const env = stagingEnv();
+    const first = (await signIn(env)).session;
+    const later = new Date(NOW.getTime() + SESSION_IDLE_MS - 60000);
+    const second = (await signIn(env, "rider@example.com", { now: later })).session;
+    const expired = new Date(NOW.getTime() + SESSION_IDLE_MS + 60000); // first is idle-expired, second is live
+
+    for (const [label, request] of [
+      ["no cookie", logoutAll(null)],
+      ["unknown cookie", logoutAll("z".repeat(43))],
+      ["malformed cookie", logoutAll("nope")],
+      ["expired cookie", logoutAll(first)],
+    ]) {
+      const out = await call(env, request, { now: expired });
+      assert.equal(out.res.status, 204, label);
+      assert.match(out.cookie, /^__Host-bp_session=; Max-Age=0;/, label);
+      assert.equal(await meStatus(env, second, expired), 200, `${label}: the live session stays`);
+    }
+
+    assert.equal((await call(env, post("/api/auth/logout", {}, { headers: { Cookie: `${SESSION_COOKIE}=${second}` } }), { now: expired })).res.status, 204);
+    const third = (await signIn(env, "rider@example.com", { now: expired })).session;
+    assert.equal((await call(env, logoutAll(second), { now: expired })).res.status, 204, "a signed-out cookie");
+    assert.equal(await meStatus(env, third, expired), 200, "a revoked cookie ends nothing");
+  });
+
+  it("is a same-origin JSON POST: cross-site is 403, a form is 415, GET is 405, and nothing is ended", async (t) => {
+    quiet(t);
+    const env = stagingEnv();
+    const { session } = await signIn(env);
+    const cross = await call(env, logoutAll(session, { "Sec-Fetch-Site": "cross-site" }));
+    assert.deepEqual([cross.res.status, cross.body.error.code, cross.cookie], [403, "cross_origin", null]);
+    const form = await call(env, logoutAll(session, { "Content-Type": "application/x-www-form-urlencoded" }));
+    assert.deepEqual([form.res.status, form.cookie], [415, null]);
+    const read = await call(env, get("/api/auth/logout-all", { Cookie: `${SESSION_COOKIE}=${session}` }));
+    assert.deepEqual([read.res.status, read.res.headers.get("Allow")], [405, "POST"]);
+    assert.equal(await meStatus(env, session), 200);
+    assert.equal(live(env, "rider@example.com"), 1);
+  });
+
+  it("without the D1 binding: 503 sign_in_unavailable", async (t) => {
+    quiet(t);
+    const { res, body } = await call({ DEPLOY_ENV: "staging", EMAIL_MODE: "capture" }, logoutAll("z".repeat(43)));
+    assert.deepEqual([res.status, body.error.code], [503, "sign_in_unavailable"]);
+  });
+});
+
 describe("sign-in routes: privacy and separation", { skip }, () => {
   it("every answer, errors included, is no-store, noindex and has no CORS headers", async (t) => {
     quiet(t);
@@ -377,6 +454,7 @@ describe("sign-in routes: privacy and separation", { skip }, () => {
       post("/api/auth/start", { email: "a@example.com", turnstileToken: DUMMY }),
       post("/api/auth/verify", { token: "x" }),
       post("/api/auth/logout", {}),
+      post("/api/auth/logout-all", {}),
     ];
     for (const request of requests) {
       const { res } = await call(env, request);
@@ -423,10 +501,10 @@ describe("sign-in routes: privacy and separation", { skip }, () => {
       auth: async (req) => (seen.push(new URL(req.url).pathname), new Response("a")),
       admin: async () => new Response("admin"),
     };
-    for (const p of ["/api/auth/start", "/api/auth/verify", "/api/auth/logout", "/api/auth/config", "/api/me", "/api/auth/x"]) {
+    for (const p of ["/api/auth/start", "/api/auth/verify", "/api/auth/logout", "/api/auth/logout-all", "/api/auth/config", "/api/me", "/api/auth/x"]) {
       await routeRequest(new Request(`${HOST}${p}`), { ASSETS: { fetch: async () => new Response("asset") } }, handlers);
     }
-    assert.deepEqual(seen, ["/api/auth/start", "/api/auth/verify", "/api/auth/logout", "/api/auth/config", "/api/me", "/api/auth/x"]);
+    assert.deepEqual(seen, ["/api/auth/start", "/api/auth/verify", "/api/auth/logout", "/api/auth/logout-all", "/api/auth/config", "/api/me", "/api/auth/x"]);
     for (const p of ["/api/me/x", "/api/authx", "/api/auth", "/auth/verify"]) assert.equal(isAuthApiPath(p), false, p);
   });
 });

@@ -32,6 +32,7 @@ Everything fails closed. Without its keys, sign-in is refused with a clear error
 | `POST /api/auth/start` | `{ email, turnstileToken }`. Emails a link to `/auth/verify#t=<token>` and answers 202 "check your email" in every case, so it never tells anyone which addresses have accounts. |
 | `POST /api/auth/verify` | `{ token }`. Uses the link up and sets the `__Host-bp_session` cookie. |
 | `POST /api/auth/logout` | Ends this browser's session and clears the cookie (204). |
+| `POST /api/auth/logout-all` | Ends all of the signed-in user's sessions, on every device, and clears the cookie (204). Signed out, it ends nothing and still answers 204. |
 | `GET /api/me` | The signed-in user, or 401. |
 
 - The link's token is in the URL fragment (`#t=`). Browsers never send the fragment to the server, so it doesn't appear in request logs.
