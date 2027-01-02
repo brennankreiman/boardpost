@@ -399,8 +399,8 @@ async function readRow(db, id) {
   return db.prepare(`SELECT ${ROW_COLUMNS} FROM events WHERE id = ?`).bind(id).first();
 }
 
-/** The row in the shape submissionIssues checks (publish re-runs today's validation). */
-function rowAsSubmission(row) {
+/** The row in the shape submissionIssues checks (publish and the admin edit re-run today's validation). */
+export function rowAsSubmission(row) {
   const body = {
     sport: row.sport,
     board: row.board,

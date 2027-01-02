@@ -1,21 +1,27 @@
 /**
  * The admin area, signed in with Cloudflare Access (worker/admin/access.js).
  *
- *   /admin, /admin/*, /admin.*   the admin page (static files from public/, behind the check)
- *   GET /api/admin/whoami        {email} for whoever is signed in
+ *   /admin, /admin/*, /admin.*         the admin page (static files from public/, behind the check)
+ *   GET  /api/admin/whoami             {email} for whoever is signed in
+ *   GET  /api/admin/history            recent moderation actions (worker/admin/history.js)
+ *   POST /api/admin/events/:id/edit    edit an event's fields (worker/admin/edit.js)
  *
  * Every admin response fails closed and is private: a request that doesn't verify gets 401/403
  * JSON on /api/admin/* and a plain 403 page on /admin*, and 503 when the Access certs can't be
  * fetched. Admin responses, every status included, are Cache-Control: no-store,
  * X-Robots-Tag: noindex, carry no CORS headers, and never go through worker/edge-cache.js.
  * After sign-in, a state-changing method must also pass the same-origin check
- * (worker/admin/same-origin.js). The actor is logged as admin:<email>; the token never is.
+ * (worker/admin/same-origin.js) and declare a JSON body (Content-Type: application/json, else
+ * 415), so a cross-site form can't post here. The actor is logged as admin:<email>; the token
+ * never is.
  *
  * The Bearer-token moderation API (/api/moderation/*) is separate and unchanged.
  */
 
 import { AccessError, verifyAccess } from "./access.js";
-import { isSameOriginRequest } from "./same-origin.js";
+import { handleEdit } from "./edit.js";
+import { handleHistory } from "./history.js";
+import { isJsonRequest, isSameOriginRequest } from "./same-origin.js";
 
 export const ADMIN_API_PREFIX = "/api/admin/";
 
@@ -32,7 +38,8 @@ export function isAdminApiPath(pathname) {
 /**
  * @param {Request} request
  * @param {object} env ACCESS_TEAM_DOMAIN, ACCESS_AUD, optional ADMIN_EMAILS, ASSETS
- * @param {{ now?: () => number, fetch?: typeof fetch }} [options] passed to verifyAccess
+ * @param {{ now?: () => number, fetch?: typeof fetch }} [options] passed to verifyAccess; `now`
+ *   (ms) is also the clock for edits
  */
 export async function handleAdmin(request, env, options = {}) {
   const { pathname } = new URL(request.url);
@@ -57,18 +64,46 @@ export async function handleAdmin(request, env, options = {}) {
 
   logAdmin({ actor: identity.actor, request, pathname, outcome: "ok" });
 
-  if (api) {
-    if (pathname === "/api/admin/whoami") {
-      if (request.method !== "GET" && request.method !== "HEAD") {
-        return privateResponse(jsonError(405, "method_not_allowed", "Use GET."), { Allow: "GET, HEAD" });
-      }
-      return privateResponse(Response.json({ email: identity.email }));
-    }
-    return privateResponse(jsonError(404, "not_found", "Not found."));
-  }
+  if (api) return privateResponse(await routeApi(request, env, pathname, identity, options));
 
   // The page itself: public/admin* through the assets binding (the 404 page until it exists).
   return privateResponse(await env.ASSETS.fetch(request));
+}
+
+const EDIT_PATH = /^\/api\/admin\/events\/([^/]+)\/edit$/;
+
+async function routeApi(request, env, pathname, identity, options) {
+  const read = request.method === "GET" || request.method === "HEAD";
+  if (pathname === "/api/admin/whoami") {
+    if (!read) return methodNotAllowed("GET, HEAD");
+    return Response.json({ email: identity.email });
+  }
+  if (pathname === "/api/admin/history") {
+    if (!read) return methodNotAllowed("GET, HEAD");
+    return handleHistory(request, env);
+  }
+  const edit = EDIT_PATH.exec(pathname);
+  if (edit) {
+    if (request.method !== "POST") return methodNotAllowed("POST");
+    if (!isJsonRequest(request)) return jsonError(415, "unsupported_media_type", "Send the body as application/json.");
+    const now = options.now ? () => new Date(options.now()) : () => new Date();
+    return handleEdit(request, env, { actor: identity.actor, id: safeDecode(edit[1]), path: pathname, now });
+  }
+  return jsonError(404, "not_found", "Not found.");
+}
+
+function methodNotAllowed(allow) {
+  const res = jsonError(405, "method_not_allowed", `Use ${allow.split(", ")[0]}.`);
+  res.headers.set("Allow", allow);
+  return res;
+}
+
+function safeDecode(text) {
+  try {
+    return decodeURIComponent(text);
+  } catch {
+    return text;
+  }
 }
 
 function apiDenied(code) {
