@@ -85,6 +85,23 @@ describe("admin moderation wrappers", { skip }, () => {
     assert.deepEqual([log.actor, log.action, log.reason_codes_json, log.public_summary], [ACTOR, "reject", '["spam"]', "Spam."]);
   });
 
+  it("reject takes the duplicate and other codes, and stores them as sent", async (t) => {
+    t.mock.method(console, "log", () => {});
+    const { db, env } = await setup();
+    const { res } = await admin(env, "/api/admin/events/evt-p2/reject", {
+      method: "POST",
+      body: { expectedRevision: 1, reasonCodes: ["duplicate", "other"], publicSummary: "Already listed." },
+    });
+    assert.equal(res.status, 200);
+    assert.equal(logs(db).at(-1).reason_codes_json, '["duplicate","other"]');
+    const unknown = await admin(env, "/api/admin/events/evt-p1/reject", {
+      method: "POST",
+      body: { expectedRevision: 1, reasonCodes: ["nope"], publicSummary: "x" },
+    });
+    assert.equal(unknown.res.status, 400);
+    assert.equal(unknown.body.error.code, "invalid_body");
+  });
+
   it("unpublish needs a publicSummary and works on published events only", async (t) => {
     t.mock.method(console, "log", () => {});
     const { db, env } = await setup();
@@ -162,7 +179,7 @@ describe("admin moderation wrappers", { skip }, () => {
     t.mock.method(console, "log", () => {});
     const { env } = await setup();
     const { body } = await admin(env, "/api/admin/whoami");
-    assert.deepEqual(body, { email: ADMIN_EMAIL, rejectReasonCodes: ["spam", "off_topic", "profanity", "inappropriate", "not_cycling"] });
+    assert.deepEqual(body, { email: ADMIN_EMAIL, rejectReasonCodes: ["spam", "off_topic", "profanity", "inappropriate", "duplicate", "other"] });
   });
 
   it("history shows the admin's actions by email next to Bearer-token actions", async (t) => {

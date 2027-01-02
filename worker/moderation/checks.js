@@ -8,7 +8,17 @@
 
 export const MAX_EVIDENCE_PAGES = 5;
 export const MAX_EVIDENCE_PAGE_CHARS = 64000;
-export const REJECT_REASON_CODES = Object.freeze(["spam", "off_topic", "profanity", "inappropriate", "not_cycling"]);
+export const REJECT_REASON_CODES = Object.freeze([
+  "spam",
+  "off_topic",
+  "profanity",
+  "inappropriate",
+  "duplicate",
+  "other",
+  "not_cycling",
+]);
+/** The codes a new caller should offer: everything but the deprecated `not_cycling` alias. */
+export const CURRENT_REJECT_REASON_CODES = Object.freeze(REJECT_REASON_CODES.filter((code) => code !== "not_cycling"));
 export const LIB_SHA = /^[0-9a-f]{7,40}$/;
 
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);

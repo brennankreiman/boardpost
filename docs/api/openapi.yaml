@@ -649,7 +649,7 @@ paths:
                   rejectReasonCodes:
                     type: array
                     items: { type: string }
-                    description: The reasonCodes that reject accepts, for the page's picker.
+                    description: The reasonCodes to offer in the page's picker. Reject also accepts the deprecated `not_cycling` alias, which is left out here.
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "405": { $ref: "#/components/responses/Error" }
@@ -944,8 +944,10 @@ components:
               uniqueItems: true
               items:
                 type: string
-                enum: [spam, off_topic, profanity, inappropriate, not_cycling]
+                enum: [spam, off_topic, profanity, inappropriate, duplicate, other, not_cycling]
                 description: |
+                  `duplicate`: the event is already on the board or in the queue. `other`: none of
+                  the rest fit; say why in `publicSummary`.
                   `off_topic` replaces the cycling-only `not_cycling` (D-7, decision D).
                   **`not_cycling` is deprecated:** accepted in v1 as an alias, stored and logged as
                   `off_topic`. New callers send `off_topic`.

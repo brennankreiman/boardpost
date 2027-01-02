@@ -23,7 +23,7 @@
 import { AccessError, verifyAccess } from "./access.js";
 import { handleEdit } from "./edit.js";
 import { handleHistory } from "./history.js";
-import { REJECT_REASON_CODES } from "../moderation/checks.js";
+import { CURRENT_REJECT_REASON_CODES } from "../moderation/checks.js";
 import { handleAdminModeration } from "../moderation/index.js";
 import { isJsonRequest, isSameOriginRequest } from "./same-origin.js";
 
@@ -83,7 +83,7 @@ async function routeApi(request, env, pathname, identity, options) {
   const read = request.method === "GET" || request.method === "HEAD";
   if (pathname === "/api/admin/whoami") {
     if (!read) return methodNotAllowed("GET, HEAD");
-    return Response.json({ email: identity.email, rejectReasonCodes: REJECT_REASON_CODES });
+    return Response.json({ email: identity.email, rejectReasonCodes: CURRENT_REJECT_REASON_CODES });
   }
   if (pathname === "/api/admin/history") {
     if (!read) return methodNotAllowed("GET, HEAD");
