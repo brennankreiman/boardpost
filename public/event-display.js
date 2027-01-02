@@ -64,19 +64,9 @@ export function groupByMonth(events) {
 
 const dayFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
-/**
- * The line under a month heading: "2 events. Next to close: Apr 1." The next deadline is the
- * earliest register-by date that hasn't passed (today, local, still counts). It gets its year
- * when that differs from the month's ("Next to close: Dec 31, 2026." under August 2027).
- */
-export function monthSummary(events, today) {
-  const count = `${events.length} ${events.length === 1 ? "event" : "events"}.`;
-  const open = events
-    .map((event) => event.registrationDeadline)
-    .filter((deadline) => deadline && deadline >= today)
-    .sort();
-  if (open.length) return `${count} Next to close: ${rowShortDate(open[0], events[0].eventDate)}.`;
-  return `${count} Registration has closed.`;
+/** The line under a month heading: the month's event count, "1 event." or "3 events." */
+export function monthSummary(events) {
+  return `${events.length} ${events.length === 1 ? "event" : "events"}.`;
 }
 
 /** The id of a month's heading, for the strip's jump links. */

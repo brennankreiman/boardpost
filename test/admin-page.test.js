@@ -187,6 +187,13 @@ describe("idempotency keys", () => {
     assert.equal(store.keyFor("evt-a/publish", { expectedRevision: 1 }), "k4");
   });
 
+  it("after a failed action, focus goes to the message's button before the action's own", () => {
+    const js = read("admin/admin.js");
+    assert.match(js, /\(el\?\.querySelector\("\.msg button"\) \?\? el\?\.querySelector\(fallback\)\)\?\.focus\(\)/);
+    assert.doesNotMatch(js, /querySelector\("\.msg button, /);
+    assert.equal(js.match(/focusRetry\(redraw\(id\), /g).length, 3);
+  });
+
   it("the page keeps a key only while the call may be retried", () => {
     const js = read("admin/admin.js");
     assert.match(js, /if \(!isRetryable\(result\)\) keys\.settle\(/);
@@ -198,6 +205,7 @@ describe("reject", () => {
     assert.deepEqual(pickerCodes(["spam", "off_topic", "profanity", "inappropriate", "not_cycling"]), ["spam", "off_topic", "profanity", "inappropriate"]);
     assert.deepEqual(pickerCodes(["spam", "not_cycling"]), ["spam", "not_cycling"]);
     assert.deepEqual(pickerCodes(null), []);
+    assert.deepEqual(pickerCodes(["spam", "duplicate", "spam", "", 7, "duplicate", "other"]), ["spam", "duplicate", "other"]);
     const html = rejectPanelHtml(event(), { codes: ["spam", "duplicate", "other"] });
     assert.doesNotMatch(html, /checked/);
     assert.equal(html.match(/type="radio"/g).length, 3);
@@ -219,6 +227,11 @@ describe("reject", () => {
     assert.deepEqual(rejectProblems({ code: null, summary: "", note: "" }), { code: "Choose a reason.", summary: "Write a short summary." });
     assert.deepEqual(rejectProblems({ code: "spam", summary: "Spam.", note: "" }), {});
     assert.match(rejectProblems({ code: "spam", summary: "x".repeat(200), note: "y".repeat(90) }).summary, /280 characters or fewer \(now 291\)/);
+    // The limit counts the summary, the joining space and the note: 280 is allowed, 281 is not.
+    assert.deepEqual(rejectProblems({ code: "spam", summary: "x".repeat(280), note: "" }), {});
+    assert.deepEqual(rejectProblems({ code: "spam", summary: "x".repeat(200), note: "y".repeat(79) }), {});
+    assert.match(rejectProblems({ code: "spam", summary: "x".repeat(281), note: "" }).summary, /\(now 281\)/);
+    assert.match(rejectProblems({ code: "spam", summary: "x".repeat(200), note: "y".repeat(80) }).summary, /\(now 281\)/);
   });
 
   it("shows Reject as duplicate only on a card with duplicates, when the API offers the code", () => {
@@ -273,6 +286,11 @@ describe("pending cards", () => {
     const exact = event({ duplicates: [{ id: "evt-b", status: "published", match: "name", name: "B" }] });
     assert.equal(exactDuplicates(exact).length, 1);
     assert.equal(exactDuplicates(event({ duplicates: [{ id: "b", match: "near" }] })).length, 0);
+    // A same-registration-link match is exact too: the server refuses to publish it (409).
+    const sameUrl = event({ duplicates: [{ id: "evt-c", status: "pending", match: "url", name: "C" }] });
+    assert.deepEqual(exactDuplicates(sameUrl).map((d) => d.id), ["evt-c"]);
+    assert.equal(cardNotes(sameUrl, today)[0].kind, "dup");
+    assert.match(pendingCardHtml(sameUrl, { today }), /data-action="approve" disabled/);
     assert.match(pendingCardHtml(exact, { today }), /data-action="approve" disabled aria-describedby="blocked-evt-spring-classic">/);
   });
 

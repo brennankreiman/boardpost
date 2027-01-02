@@ -829,9 +829,11 @@ button.overview-month:hover {
   outline-offset: var(--focus-offset);
 }
 
+/* Just the count, small, so the rows lead. */
 .month-lede {
   margin: 0;
   padding-bottom: var(--space-xs);
+  font-size: var(--text-xs);
   border-bottom: 1px solid var(--color-border);
   color: var(--color-text-muted);
 }

@@ -284,6 +284,15 @@ async function post(id, action, body) {
   return result;
 }
 
+/**
+ * After a failed action: the message's own button ("Try again", "Reload it") when it has one,
+ * else the action's button. (One selector list would match in document order, so the action
+ * button above the message would win.)
+ */
+function focusRetry(el, fallback) {
+  (el?.querySelector(".msg button") ?? el?.querySelector(fallback))?.focus();
+}
+
 function failureMessage(verb, result, retryName) {
   const code = result.error?.code;
   let action = null;
@@ -310,7 +319,7 @@ async function approve(id) {
     return;
   }
   card.message = failureMessage("approve", result, "approve");
-  redraw(id)?.querySelector(".msg button, [data-action='approve']")?.focus();
+  focusRetry(redraw(id), "[data-action='approve']");
 }
 
 function openReject(id, code = null) {
@@ -358,7 +367,7 @@ async function submitReject(id, form) {
     return;
   }
   card.message = failureMessage("reject", result, "retry-reject");
-  redraw(id)?.querySelector(".msg button, [data-panel='reject'] button[type='submit']")?.focus();
+  focusRetry(redraw(id), "[data-panel='reject'] button[type='submit']");
 }
 
 function openEdit(id) {
@@ -512,7 +521,7 @@ async function submitUnpublish(id, form) {
     text: code === "not_pending" ? `Couldn't unpublish: it's no longer published. Search again to refresh.` : actionErrorText("unpublish", result),
     action: isRetryable(result) ? { name: "retry-unpublish", label: "Try again" } : null,
   };
-  redraw(id)?.querySelector(".msg button, button[type='submit']")?.focus();
+  focusRetry(redraw(id), "button[type='submit']");
 }
 
 // ---------------------------------------------------------------------------------------------

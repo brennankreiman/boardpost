@@ -92,21 +92,24 @@ describe("sharing and the tab title", () => {
 });
 
 describe("monthSummary", () => {
-  const today = "2026-12-31";
   const ev = (registrationDeadline, eventDate = "2027-04-25") => ({ eventDate, registrationDeadline });
 
-  it("counts the month and names the next register-by date that hasn't passed", () => {
-    const events = [ev("2027-04-10"), ev("2027-04-01"), ev("2026-12-29")];
-    assert.equal(monthSummary(events, today), "3 events. Next to close: Apr 1.");
+  it("is only the month's event count", () => {
+    assert.equal(monthSummary([ev("2027-04-10"), ev("2027-04-01"), ev("2026-12-29")]), "3 events.");
+    assert.equal(monthSummary([ev("2027-04-10")]), "1 event.");
   });
 
-  it("counts today's deadline as still open, and gives the year when it differs from the month's", () => {
-    assert.equal(monthSummary([ev(today, "2027-08-28")], today), "1 event. Next to close: Dec 31, 2026.");
-    assert.equal(monthSummary([ev(today, "2026-12-31")], today), "1 event. Next to close: Dec 31.");
+  it("no longer names a register-by date or says registration has closed", () => {
+    const text = monthSummary([ev("2026-12-29")]);
+    assert.doesNotMatch(text, /Next to close|Registration has closed/);
+    const src = ["app.js", "event-display.js"].map((f) => readFileSync(new URL(`../public/${f}`, import.meta.url), "utf8")).join("\n");
+    assert.doesNotMatch(src, /Next to close|Registration has closed/);
+    assert.match(src, /monthSummary\(group\.events\)/);
   });
 
-  it("says so when every deadline has passed", () => {
-    assert.equal(monthSummary([ev("2026-12-29")], today), "1 event. Registration has closed.");
+  it("is smaller than the body text", () => {
+    const css = readFileSync(new URL("../public/styles.css", import.meta.url), "utf8");
+    assert.match(css, /\.month-lede \{[^}]*font-size: var\(--text-xs\);/);
   });
 });
 
