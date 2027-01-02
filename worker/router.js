@@ -11,6 +11,7 @@
  */
 
 import { isAdminApiPath, isAdminPagePath } from "./admin/index.js";
+import { isAuthApiPath } from "./auth/routes.js";
 
 export const API_PREFIX = "/api/";
 
@@ -23,6 +24,7 @@ export const API_PREFIX = "/api/";
  *   events?: (request: Request, env: object) => Promise<Response>,
  *   moderation?: (request: Request, env: object) => Promise<Response>,
  *   admin?: (request: Request, env: object) => Promise<Response>,
+ *   auth?: (request: Request, env: object) => Promise<Response>,
  *   page?: (request: Request, env: object) => Promise<Response>,
  *   robots?: (request: Request, env: object) => Response,
  *   sitemap?: (request: Request, env: object) => Promise<Response>,
@@ -41,6 +43,11 @@ export async function routeRequest(request, env, handlers) {
 
   if (pathname.startsWith("/api/moderation/") && handlers.moderation) {
     return handlers.moderation(request, env);
+  }
+
+  // Organizer sign-in (session cookie; worker/auth/routes.js).
+  if (isAuthApiPath(pathname) && handlers.auth) {
+    return handlers.auth(request, env);
   }
 
   // The admin area (Cloudflare Access). Fails closed: with no admin handler wired, it is never

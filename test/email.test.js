@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { DEFAULT_EMAIL_FROM, EMAIL_TIMEOUT_MS, EmailError, emailMode, sendEmail } from "../worker/email/index.js";
 import { handleOutbox } from "../worker/email/outbox.js";
 import { signInEmail } from "../worker/email/templates.js";
-import { TURNSTILE_VERIFY_URL, verifyTurnstile } from "../worker/auth/turnstile.js";
+import { TURNSTILE_TEST_SECRETS, TURNSTILE_VERIFY_URL, verifyTurnstile } from "../worker/auth/turnstile.js";
 import { pruneAuth } from "../worker/auth/prune.js";
 import { handleAdmin } from "../worker/admin/index.js";
 import { createD1, hasSqlite } from "./fakes/d1.js";
@@ -39,17 +39,24 @@ async function rejectsWith(promise, code) {
 }
 
 describe("sendEmail: modes and config", { skip }, () => {
-  it("EMAIL_MODE defaults to capture", () => {
-    assert.equal(emailMode({}), "capture");
-    assert.equal(emailMode({ EMAIL_MODE: " " }), "capture");
-    assert.equal(emailMode({ EMAIL_MODE: "send" }), "send");
+  it("EMAIL_MODE has no default: unset or blank is email_unconfigured, with nothing written or sent", async (t) => {
+    quiet(t);
+    assert.equal(emailMode({}), "");
+    assert.equal(emailMode({ EMAIL_MODE: " send " }), "send");
+    const db = createD1({ schemaOnly: true });
+    const { fetch, calls } = stubFetch(json(200, { id: "x" }));
+    for (const env of [{ DB: db, EMAIL_API_KEY: KEY }, { DB: db, EMAIL_API_KEY: KEY, EMAIL_MODE: "" }, { DB: db, EMAIL_API_KEY: KEY, EMAIL_MODE: "  " }, { DB: db, EMAIL_API_KEY: KEY, EMAIL_MODE: null }]) {
+      await assert.rejects(sendEmail(env, message(), { fetch, now: NOW }), (err) => err.code === "email_unconfigured" && /EMAIL_MODE is not set/.test(err.message));
+    }
+    assert.equal(calls.length, 0);
+    assert.equal(db.sqlite.prepare("SELECT count(*) AS n FROM email_outbox").get().n, 0);
   });
 
   it("capture writes the message to email_outbox and never calls the provider", async (t) => {
     const logs = quiet(t);
     const db = createD1({ schemaOnly: true });
     const { fetch, calls } = stubFetch(json(200, { id: "x" }));
-    const sent = await sendEmail({ DB: db, EMAIL_API_KEY: KEY }, message(), { fetch, now: NOW });
+    const sent = await sendEmail({ DB: db, EMAIL_MODE: "capture", EMAIL_API_KEY: KEY }, message(), { fetch, now: NOW });
     assert.deepEqual(sent, { mode: "capture", id: "outbox:1" });
     assert.equal(calls.length, 0);
     const [row] = db.sqlite.prepare("SELECT * FROM email_outbox").all().map((r) => ({ ...r }));
@@ -59,7 +66,7 @@ describe("sendEmail: modes and config", { skip }, () => {
 
   it("capture without a DB, off, or an unknown mode fails closed, with nothing sent", async () => {
     const { fetch, calls } = stubFetch(json(200, { id: "x" }));
-    await rejectsWith(sendEmail({}, message(), { fetch }), "email_unconfigured");
+    await rejectsWith(sendEmail({ EMAIL_MODE: "capture" }, message(), { fetch }), "email_unconfigured");
     await rejectsWith(sendEmail({ EMAIL_MODE: "off", EMAIL_API_KEY: KEY }, message(), { fetch }), "email_off");
     await rejectsWith(sendEmail({ EMAIL_MODE: "live", EMAIL_API_KEY: KEY }, message(), { fetch }), "email_unconfigured");
     assert.equal(calls.length, 0);
@@ -70,7 +77,9 @@ describe("sendEmail: modes and config", { skip }, () => {
     const send = { EMAIL_MODE: "send" };
     const noKey = sendEmail({ ...send, EMAIL_API_KEY: "  " }, message(), { fetch });
     await assert.rejects(noKey, (err) => err.code === "email_unconfigured" && /EMAIL_API_KEY is not set/.test(err.message));
-    await rejectsWith(sendEmail({ ...send, EMAIL_API_KEY: KEY, EMAIL_PROVIDER: "sendgrid" }, message(), { fetch }), "email_unconfigured");
+    for (const provider of ["sendgrid", "__proto__", "toString", "constructor", "hasOwnProperty"]) {
+      await rejectsWith(sendEmail({ ...send, EMAIL_API_KEY: KEY, EMAIL_PROVIDER: provider }, message(), { fetch }), "email_unconfigured");
+    }
     for (const from of ["login@boardpost.app", "boardpost <login@boardpost.app", 'a"b <x@y.z>', "a\r\nBcc: z <x@y.z>"]) {
       await rejectsWith(sendEmail({ ...send, EMAIL_API_KEY: KEY, EMAIL_FROM: from }, message(), { fetch }), "email_unconfigured");
     }
@@ -85,7 +94,7 @@ describe("sendEmail: modes and config", { skip }, () => {
       { subject: "" }, { subject: "a\r\nBcc: x@y.z" }, { subject: "x".repeat(201) },
       { text: "" }, { text: "  " }, { html: 7 }, { tag: "Sign In" }, { tag: "" },
     ]) {
-      await rejectsWith(sendEmail({ DB: db }, message(bad), { now: NOW }), "email_invalid");
+      await rejectsWith(sendEmail({ DB: db, EMAIL_MODE: "capture" }, message(bad), { now: NOW }), "email_invalid");
     }
     assert.equal(db.sqlite.prepare("SELECT count(*) AS n FROM email_outbox").get().n, 0);
   });
@@ -113,6 +122,14 @@ describe("sendEmail: providers", () => {
       tags: [{ name: "category", value: "sign_in" }],
     });
     assert.equal(DEFAULT_EMAIL_FROM, "boardpost <login@boardpost.app>");
+  });
+
+  it("a successful send logs the id and tag only: no recipient, subject, body or key", async (t) => {
+    const logs = quiet(t);
+    const { fetch } = stubFetch(json(200, { id: "re-msg-2" }));
+    await sendEmail(sendEnv(), message(), { fetch });
+    assert.equal(logs.length, 1);
+    assert.deepEqual(JSON.parse(logs[0]), { message: "email", mode: "send", provider: "resend", tag: "sign_in", id: "re-msg-2" });
   });
 
   it("Postmark: POST /email with the server token header and its field names", async (t) => {
@@ -178,7 +195,7 @@ describe("GET /api/admin/dev/outbox", { skip }, () => {
   async function filled() {
     const db = createD1({ schemaOnly: true });
     for (const [to, n] of [["a@example.com", 1], ["b@example.com", 2], ["a@example.com", 3]]) {
-      await sendEmail({ DB: db }, message({ to, subject: `Message ${n}` }), { now: NOW });
+      await sendEmail({ DB: db, EMAIL_MODE: "capture" }, message({ to, subject: `Message ${n}` }), { now: NOW });
     }
     return db;
   }
@@ -187,7 +204,7 @@ describe("GET /api/admin/dev/outbox", { skip }, () => {
     quiet(t);
     const db = await filled();
     const list = async (query = "", env = {}) => {
-      const res = await handleOutbox(new Request(`https://x.example/api/admin/dev/outbox${query}`), { DB: db, ...env });
+      const res = await handleOutbox(new Request(`https://x.example/api/admin/dev/outbox${query}`), { DB: db, EMAIL_MODE: "capture", ...env });
       return { status: res.status, body: await res.json() };
     };
     assert.deepEqual((await list()).body.items.map((i) => i.subject), ["Message 3", "Message 2", "Message 1"]);
@@ -195,13 +212,13 @@ describe("GET /api/admin/dev/outbox", { skip }, () => {
     assert.deepEqual((await list("?limit=1")).body.items.map((i) => i.subject), ["Message 3"]);
     assert.deepEqual(Object.keys((await list("?limit=1")).body.items[0]), ["id", "to", "subject", "text", "html", "tag", "createdAt"]);
     for (const query of ["?to=nope", "?limit=0", "?limit=51", "?limit=x"]) assert.equal((await list(query)).status, 400, query);
-    for (const mode of ["send", "off"]) assert.equal((await list("", { EMAIL_MODE: mode })).status, 404, mode);
+    for (const mode of ["send", "off", "", undefined]) assert.equal((await list("", { EMAIL_MODE: mode })).status, 404, String(mode));
   });
 
   it("is behind the admin sign-in, private, and GET only", async (t) => {
     quiet(t);
     const db = await filled();
-    const env = { DB: db, ...accessEnv };
+    const env = { DB: db, EMAIL_MODE: "capture", ...accessEnv };
     const signedOut = await handleAdmin(new Request("https://board.example/api/admin/dev/outbox"), env, await accessOptions());
     assert.equal(signedOut.status, 401);
     const signed = await handleAdmin(new Request("https://board.example/api/admin/dev/outbox", { headers: { "Cf-Access-Jwt-Assertion": await accessToken() } }), env, await accessOptions());
@@ -225,8 +242,8 @@ describe("GET /api/admin/dev/outbox", { skip }, () => {
   it("captured emails are pruned after 7 days", async (t) => {
     quiet(t);
     const db = createD1({ schemaOnly: true });
-    await sendEmail({ DB: db }, message({ subject: "old" }), { now: new Date(NOW.getTime() - 7 * 86400000 - 1) });
-    await sendEmail({ DB: db }, message({ subject: "new" }), { now: new Date(NOW.getTime() - 7 * 86400000 + 1) });
+    await sendEmail({ DB: db, EMAIL_MODE: "capture" }, message({ subject: "old" }), { now: new Date(NOW.getTime() - 7 * 86400000 - 1) });
+    await sendEmail({ DB: db, EMAIL_MODE: "capture" }, message({ subject: "new" }), { now: new Date(NOW.getTime() - 7 * 86400000 + 1) });
     assert.equal((await pruneAuth({ DB: db }, { now: NOW })).outbox, 1);
     assert.deepEqual(db.sqlite.prepare("SELECT subject FROM email_outbox").all().map((r) => r.subject), ["new"]);
   });
@@ -234,42 +251,85 @@ describe("GET /api/admin/dev/outbox", { skip }, () => {
 
 describe("verifyTurnstile", () => {
   const SECRET = "0x4AAAAAAAreal-secret";
+  // Production with real keys: the strict path (action and hostname must match).
+  const PROD = { DEPLOY_ENV: "production", TURNSTILE_SITE_KEY: "0x4AAAAAAAreal-site-key", TURNSTILE_SECRET: SECRET };
   const opts = (fetch, extra = {}) => ({ action: "sign_in", hostname: "boardpost.app", remoteIp: "203.0.113.7", fetch, ...extra });
   const ok = (extra = {}) => json(200, { success: true, action: "sign_in", hostname: "boardpost.app", "error-codes": [], ...extra });
+  // The documented values, typed out (not built), so a wrong pattern can't match a wrong test value.
+  const PASS = "1x0000000000000000000000000000000AA";
+  const FAIL = "2x0000000000000000000000000000000AA";
+  const SPENT = "3x0000000000000000000000000000000AA";
+  // What siteverify answers for a test secret: hostname example.com, and no action.
+  const testPass = () => json(200, { success: true, challenge_ts: "2027-03-01T12:00:00.000Z", hostname: "example.com", "error-codes": [] });
 
-  it("passes a good token, posting secret, response and remoteip as a form", async () => {
+  it("passes a good token on production, posting secret, response and remoteip as a form", async () => {
     const { fetch, calls } = stubFetch(ok());
-    assert.deepEqual(await verifyTurnstile({ TURNSTILE_SECRET: SECRET }, "tok", opts(fetch)), { ok: true });
+    assert.deepEqual(await verifyTurnstile(PROD, "tok", opts(fetch)), { ok: true });
     assert.equal(calls[0].url, TURNSTILE_VERIFY_URL);
     assert.equal(calls[0].init.method, "POST");
     assert.ok(calls[0].init.signal instanceof AbortSignal);
     assert.deepEqual(Object.fromEntries(calls[0].body), { secret: SECRET, response: "tok", remoteip: "203.0.113.7" });
   });
 
-  it("fails closed without a secret, and with a test secret off localhost, before any request", async (t) => {
+  it("knows exactly Cloudflare's three documented test secrets (35 characters, 31 zeros)", () => {
+    assert.deepEqual([...TURNSTILE_TEST_SECRETS], [PASS, FAIL, SPENT]);
+    for (const secret of TURNSTILE_TEST_SECRETS) assert.equal(secret.length, 35);
+  });
+
+  it("production fails closed without a secret or site key, and refuses every test secret, before any request", async (t) => {
     quiet(t);
-    const { fetch, calls } = stubFetch(ok());
-    assert.deepEqual(await verifyTurnstile({}, "tok", opts(fetch)), { ok: false, code: "turnstile_unconfigured" });
-    assert.deepEqual(await verifyTurnstile({ TURNSTILE_SECRET: " " }, "tok", opts(fetch)), { ok: false, code: "turnstile_unconfigured" });
-    const testSecret = `1x${"0".repeat(33)}AA`;
-    assert.deepEqual(await verifyTurnstile({ TURNSTILE_SECRET: testSecret }, "tok", opts(fetch)), { ok: false, code: "turnstile_unconfigured" });
-    assert.deepEqual(await verifyTurnstile({ TURNSTILE_SECRET: testSecret }, "tok", opts(fetch, { hostname: "staging.boardpost.app" })), { ok: false, code: "turnstile_unconfigured" });
+    const { fetch, calls } = stubFetch(testPass());
+    const refused = { ok: false, code: "turnstile_unconfigured" };
+    assert.deepEqual(await verifyTurnstile({ ...PROD, TURNSTILE_SECRET: undefined }, "tok", opts(fetch)), refused);
+    assert.deepEqual(await verifyTurnstile({ ...PROD, TURNSTILE_SECRET: " " }, "tok", opts(fetch)), refused);
+    assert.deepEqual(await verifyTurnstile({ ...PROD, TURNSTILE_SITE_KEY: "" }, "tok", opts(fetch)), refused);
+    for (const secret of [PASS, FAIL, SPENT]) {
+      assert.deepEqual(await verifyTurnstile({ ...PROD, TURNSTILE_SECRET: secret }, "XXXX.DUMMY.TOKEN.XXXX", opts(fetch)), refused, secret);
+    }
+    assert.deepEqual(await verifyTurnstile({ ...PROD, TURNSTILE_SITE_KEY: "1x00000000000000000000AA" }, "tok", opts(fetch)), refused);
     assert.equal(calls.length, 0);
   });
 
-  it("a test secret works on localhost, where its placeholder action and hostname are accepted", async () => {
-    const { fetch } = stubFetch(json(200, { success: true, action: "", hostname: "example.com" }));
-    for (const hostname of ["localhost", "127.0.0.1"]) {
-      assert.deepEqual(await verifyTurnstile({ TURNSTILE_SECRET: `1x${"0".repeat(33)}AA` }, "XXXX.DUMMY.TOKEN.XXXX", opts(fetch, { hostname })), { ok: true });
+  it("a missing, blank or unknown DEPLOY_ENV is production: test keys refused there too", async (t) => {
+    quiet(t);
+    const { fetch, calls } = stubFetch(testPass());
+    for (const deploy of [undefined, "", " ", "Staging", "prod", "development", "staging ", "preview"]) {
+      const env = { DEPLOY_ENV: deploy, TURNSTILE_SECRET: PASS };
+      assert.deepEqual(await verifyTurnstile(env, "XXXX.DUMMY.TOKEN.XXXX", opts(fetch)), { ok: false, code: "turnstile_unconfigured" }, JSON.stringify(deploy));
+      assert.deepEqual(await verifyTurnstile({ DEPLOY_ENV: deploy }, "XXXX.DUMMY.TOKEN.XXXX", opts(fetch)), { ok: false, code: "turnstile_unconfigured" }, `${JSON.stringify(deploy)} with no keys`);
+    }
+    assert.equal(calls.length, 0);
+  });
+
+  it("dev and staging use the always-pass test secret by default, and accept its real answer (hostname example.com, no action)", async () => {
+    for (const deploy of ["dev", "staging"]) {
+      const { fetch, calls } = stubFetch(testPass());
+      assert.deepEqual(await verifyTurnstile({ DEPLOY_ENV: deploy }, "XXXX.DUMMY.TOKEN.XXXX", opts(fetch, { hostname: "staging.boardpost.app" })), { ok: true }, deploy);
+      assert.equal(Object.fromEntries(calls[0].body).secret, PASS);
     }
     const { fetch: no } = stubFetch(json(200, { success: false, "error-codes": ["invalid-input-response"] }));
-    assert.deepEqual(await verifyTurnstile({ TURNSTILE_SECRET: `2x${"0".repeat(33)}AA` }, "tok", opts(no, { hostname: "localhost" })), { ok: false, code: "turnstile_failed" });
+    assert.deepEqual(await verifyTurnstile({ DEPLOY_ENV: "staging", TURNSTILE_SECRET: FAIL }, "XXXX.DUMMY.TOKEN.XXXX", opts(no)), { ok: false, code: "turnstile_failed" });
+    const { fetch: spent } = stubFetch(json(200, { success: false, "error-codes": ["timeout-or-duplicate"] }));
+    assert.deepEqual(await verifyTurnstile({ DEPLOY_ENV: "staging", TURNSTILE_SECRET: SPENT }, "XXXX.DUMMY.TOKEN.XXXX", opts(spent)), { ok: false, code: "turnstile_failed" });
+  });
+
+  it("staging with a real secret set checks action and hostname like production", async () => {
+    const { fetch } = stubFetch(testPass());
+    assert.deepEqual(await verifyTurnstile({ DEPLOY_ENV: "staging", TURNSTILE_SECRET: SECRET }, "tok", opts(fetch)), { ok: false, code: "turnstile_failed" });
+  });
+
+  it("a near-miss of a test secret is a real secret, so the test answer is refused", async () => {
+    const { fetch } = stubFetch(testPass());
+    for (const secret of [`1x${"0".repeat(33)}AA`, `1x${"0".repeat(30)}AA`, "4x0000000000000000000000000000000AA"]) {
+      assert.deepEqual(await verifyTurnstile({ ...PROD, TURNSTILE_SECRET: secret }, "XXXX.DUMMY.TOKEN.XXXX", opts(fetch)), { ok: false, code: "turnstile_failed" }, secret);
+      assert.deepEqual(await verifyTurnstile({ DEPLOY_ENV: "staging", TURNSTILE_SECRET: secret }, "XXXX.DUMMY.TOKEN.XXXX", opts(fetch)), { ok: false, code: "turnstile_failed" }, `${secret} on staging`);
+    }
   });
 
   it("a missing or oversized token is turnstile_missing, with no request", async () => {
     const { fetch, calls } = stubFetch(ok());
     for (const token of [undefined, null, "", 7, "x".repeat(2049)]) {
-      assert.deepEqual(await verifyTurnstile({ TURNSTILE_SECRET: SECRET }, token, opts(fetch)), { ok: false, code: "turnstile_missing" }, String(token));
+      assert.deepEqual(await verifyTurnstile(PROD, token, opts(fetch)), { ok: false, code: "turnstile_missing" }, String(token));
     }
     assert.equal(calls.length, 0);
   });
@@ -277,7 +337,7 @@ describe("verifyTurnstile", () => {
   it("refuses an unsuccessful answer, or one for another action or hostname", async () => {
     for (const answer of [ok({ success: false }), ok({ success: "true" }), ok({ action: "apply" }), ok({ hostname: "evil.example" }), ok({ hostname: undefined })]) {
       const { fetch } = stubFetch(answer);
-      assert.deepEqual(await verifyTurnstile({ TURNSTILE_SECRET: SECRET }, "tok", opts(fetch)), { ok: false, code: "turnstile_failed" });
+      assert.deepEqual(await verifyTurnstile(PROD, "tok", opts(fetch)), { ok: false, code: "turnstile_failed" });
     }
   });
 
@@ -285,19 +345,23 @@ describe("verifyTurnstile", () => {
     quiet(t);
     // Even a 5xx whose body looks like a pass is refused.
     const { fetch } = stubFetch(json(500, { success: true, action: "sign_in", hostname: "boardpost.app" }));
-    assert.deepEqual(await verifyTurnstile({ TURNSTILE_SECRET: SECRET }, "tok", opts(fetch)), { ok: false, code: "turnstile_unavailable" });
+    assert.deepEqual(await verifyTurnstile(PROD, "tok", opts(fetch)), { ok: false, code: "turnstile_unavailable" });
     const timeout = async () => {
       throw new DOMException("timed out", "TimeoutError");
     };
-    assert.deepEqual(await verifyTurnstile({ TURNSTILE_SECRET: SECRET }, "tok", opts(timeout)), { ok: false, code: "turnstile_unavailable" });
+    assert.deepEqual(await verifyTurnstile(PROD, "tok", opts(timeout)), { ok: false, code: "turnstile_unavailable" });
     const garbage = stubFetch(new Response("not json", { status: 200 }));
-    assert.deepEqual(await verifyTurnstile({ TURNSTILE_SECRET: SECRET }, "tok", opts(garbage.fetch)), { ok: false, code: "turnstile_unavailable" });
+    assert.deepEqual(await verifyTurnstile(PROD, "tok", opts(garbage.fetch)), { ok: false, code: "turnstile_unavailable" });
   });
 });
 
 describe("email config in wrangler.jsonc", () => {
   const config = parseJsonc(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
   const scopes = [["dev", config], ...Object.entries(config.env)];
+
+  it("every scope, local dev included, sets EMAIL_MODE explicitly (there is no default)", () => {
+    for (const [name, scope] of scopes) assert.ok(String(scope.vars.EMAIL_MODE ?? "").trim(), `${name}.vars.EMAIL_MODE`);
+  });
 
   it("only production sends; dev and staging capture; Resend everywhere", () => {
     assert.deepEqual(

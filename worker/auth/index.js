@@ -1,7 +1,9 @@
 /**
  * Organizer sign-in core (Phase 3, slice 1): email magic links, sessions, the session cookie and
- * the hourly limits, and Turnstile. Sending email is worker/email/. No routes yet.
+ * the hourly limits, Turnstile and the sign-in routes. Sending email is worker/email/.
  *
+ *   config.js      DEPLOY_ENV and the Turnstile keys for it
+ *   routes.js      /api/auth/* and /api/me
  *   tokens.js      random tokens (only their SHA-256 is stored) and ids
  *   identity.js    email normalization, the client IP prefix rate limits count by
  *   magic-link.js  15-minute, single-use links
@@ -16,10 +18,12 @@
  */
 
 export * from "./attempts.js";
+export * from "./config.js";
 export * from "./cookies.js";
 export * from "./identity.js";
 export * from "./magic-link.js";
 export * from "./prune.js";
+export * from "./routes.js";
 export * from "./sessions.js";
 export * from "./tokens.js";
 export * from "./turnstile.js";

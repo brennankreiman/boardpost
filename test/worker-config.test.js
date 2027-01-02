@@ -66,8 +66,9 @@ describe("wrangler.jsonc deployed envs (resolved by wrangler)", () => {
       not_found_handling: "404-page",
     },
   };
-  const limiter = (namespace_id) => [
+  const limiter = (namespace_id, authNamespace) => [
     { name: "MODERATION_RATE_LIMITER", namespace_id, simple: { limit: 120, period: 60 } },
+    { name: "AUTH_RATE_LIMITER", namespace_id: authNamespace, simple: { limit: 10, period: 60 } },
   ];
   const expected = {
     staging: {
@@ -85,6 +86,8 @@ describe("wrangler.jsonc deployed envs (resolved by wrangler)", () => {
         // Staging captures sign-in emails to D1 and never sends.
         EMAIL_MODE: "capture",
         EMAIL_PROVIDER: "resend",
+        // Staging: Cloudflare's always-pass Turnstile test keys (worker/auth/config.js).
+        DEPLOY_ENV: "staging",
       },
       secrets: { required: [] },
       d1_databases: [
@@ -95,7 +98,7 @@ describe("wrangler.jsonc deployed envs (resolved by wrangler)", () => {
           migrations_dir: "migrations",
         },
       ],
-      ratelimits: limiter("1002"),
+      ratelimits: limiter("1002", "1012"),
       r2_buckets: [{ binding: "BACKUPS", bucket_name: "boardpost-backups-staging" }],
     },
     production: {
@@ -114,6 +117,9 @@ describe("wrangler.jsonc deployed envs (resolved by wrangler)", () => {
         // not required, so sign-in fails closed until then.
         EMAIL_MODE: "send",
         EMAIL_PROVIDER: "resend",
+        // Production refuses Turnstile test keys; the real site key goes here when the PO makes it.
+        DEPLOY_ENV: "production",
+        TURNSTILE_SITE_KEY: "",
       },
       secrets: { required: ["GITHUB_TOKEN"] },
       d1_databases: [
@@ -124,7 +130,7 @@ describe("wrangler.jsonc deployed envs (resolved by wrangler)", () => {
           migrations_dir: "migrations",
         },
       ],
-      ratelimits: limiter("1003"),
+      ratelimits: limiter("1003", "1013"),
       r2_buckets: [{ binding: "BACKUPS", bucket_name: "boardpost-backups-production" }],
     },
   };

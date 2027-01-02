@@ -8,6 +8,7 @@ import { routeRequest } from "./router.js";
 import { withSecurityHeaders } from "./security-headers.js";
 import { exportToR2, pruneIdempotencyKeys } from "./nightly.js";
 import { pruneAuth } from "./auth/prune.js";
+import { handleAuth } from "./auth/routes.js";
 import { handleSubmission, retryGithubIssues } from "./submissions.js";
 
 export default {
@@ -21,6 +22,8 @@ export default {
         moderation: (req, workerEnv) => handleModeration(req, workerEnv),
         // Cloudflare Access; never edge-cached, always no-store (worker/admin/index.js).
         admin: (req, workerEnv) => handleAdmin(req, workerEnv),
+        // Organizer sign-in; never edge-cached, always no-store (worker/auth/routes.js).
+        auth: (req, workerEnv) => handleAuth(req, workerEnv),
         page: (req, workerEnv) => handleBoardPage(req, workerEnv),
         robots: (req) => handleRobots(req),
         sitemap: (req, workerEnv) => handleSitemap(req, workerEnv),

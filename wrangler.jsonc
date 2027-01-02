@@ -30,7 +30,11 @@
   // published events to R2 (BACKUPS), and prune idempotency records older than 30 days.
   "triggers": { "crons": ["17 3 * * *"] },
   // Moderation API: 120 requests a minute per token actor (decision H). One namespace per env.
-  "ratelimits": [{ "name": "MODERATION_RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } }],
+  "ratelimits": [
+    { "name": "MODERATION_RATE_LIMITER", "namespace_id": "1001", "simple": { "limit": 120, "period": 60 } },
+    // Sign-in bursts: 10 a minute per IP prefix (worker/auth/routes.js). Hourly limits are in D1.
+    { "name": "AUTH_RATE_LIMITER", "namespace_id": "1011", "simple": { "limit": 10, "period": 60 } }
+  ],
   "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "boardpost-backups-dev" }],  // Local only (wrangler dev --local); never deployed.
   "assets": {
     "directory": "./public",
@@ -54,7 +58,10 @@
     // sending. The sender is fixed in code (no address in vars). EMAIL_API_KEY and
     // TURNSTILE_SECRET are Worker secrets, never vars.
     "EMAIL_MODE": "capture",
-    "EMAIL_PROVIDER": "resend"
+    "EMAIL_PROVIDER": "resend",
+    // Which deployment this is (worker/auth/config.js). Missing or unknown counts as production.
+    // dev and staging use Cloudflare's documented always-pass Turnstile test keys.
+    "DEPLOY_ENV": "dev"
   },
   "secrets": {
     "required": ["GITHUB_TOKEN"]
@@ -78,7 +85,11 @@
       // published events to R2 (BACKUPS), and prune idempotency records older than 30 days.
       "triggers": { "crons": ["17 3 * * *"] },
       // Moderation API: 120 requests a minute per token actor (decision H). One namespace per env.
-      "ratelimits": [{ "name": "MODERATION_RATE_LIMITER", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } }],
+      "ratelimits": [
+        { "name": "MODERATION_RATE_LIMITER", "namespace_id": "1002", "simple": { "limit": 120, "period": 60 } },
+        // Sign-in bursts: 10 a minute per IP prefix (worker/auth/routes.js). Hourly limits are in D1.
+        { "name": "AUTH_RATE_LIMITER", "namespace_id": "1012", "simple": { "limit": 10, "period": 60 } }
+      ],
       "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "boardpost-backups-staging" }],
       "routes": [{ "pattern": "staging.boardpost.app", "custom_domain": true }],
       "assets": {
@@ -109,7 +120,10 @@
         // Organizer sign-in email (worker/email/). Staging captures to D1 email_outbox (read at
         // /api/admin/dev/outbox) and never sends, so QA doesn't use the provider's daily quota.
         "EMAIL_MODE": "capture",
-        "EMAIL_PROVIDER": "resend"
+        "EMAIL_PROVIDER": "resend",
+        // Staging uses Cloudflare's always-pass Turnstile test keys (worker/auth/config.js), so QA
+        // can script sign-in; its emails are captured, never sent.
+        "DEPLOY_ENV": "staging"
       },
       "secrets": {
         "required": []
@@ -131,7 +145,11 @@
       // published events to R2 (BACKUPS), and prune idempotency records older than 30 days.
       "triggers": { "crons": ["17 3 * * *"] },
       // Moderation API: 120 requests a minute per token actor (decision H). One namespace per env.
-      "ratelimits": [{ "name": "MODERATION_RATE_LIMITER", "namespace_id": "1003", "simple": { "limit": 120, "period": 60 } }],
+      "ratelimits": [
+        { "name": "MODERATION_RATE_LIMITER", "namespace_id": "1003", "simple": { "limit": 120, "period": 60 } },
+        // Sign-in bursts: 10 a minute per IP prefix (worker/auth/routes.js). Hourly limits are in D1.
+        { "name": "AUTH_RATE_LIMITER", "namespace_id": "1013", "simple": { "limit": 10, "period": 60 } }
+      ],
       "r2_buckets": [{ "binding": "BACKUPS", "bucket_name": "boardpost-backups-production" }],
       "routes": [{ "pattern": "boardpost.app", "custom_domain": true }],
       "assets": {
@@ -158,7 +176,11 @@
         // the PO sets the EMAIL_API_KEY and TURNSTILE_SECRET secrets, sign-in fails closed (503).
         // They stay out of secrets.required so deploys don't block on them before launch.
         "EMAIL_MODE": "send",
-        "EMAIL_PROVIDER": "resend"
+        "EMAIL_PROVIDER": "resend",
+        // Production refuses Turnstile test keys. TURNSTILE_SITE_KEY is the widget's public site
+        // key (set it here when the PO creates the widget); TURNSTILE_SECRET is a secret.
+        "DEPLOY_ENV": "production",
+        "TURNSTILE_SITE_KEY": ""
       },
       "secrets": {
         "required": ["GITHUB_TOKEN"]

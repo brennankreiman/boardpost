@@ -2,8 +2,10 @@
  * Sending email from the Worker (Phase 3, slice 1): sign-in links now, invites later.
  *
  * Config (wrangler.jsonc vars, plus one secret):
- *   EMAIL_MODE      capture (the default, and dev and staging): the message is written to D1
- *                   email_outbox instead of sent. send (production only): sent through the
+ *   EMAIL_MODE      Required, and set explicitly in every wrangler.jsonc scope (local dev
+ *                   included). capture (dev and staging): the message is written to D1
+ *                   email_outbox instead of sent. Unset or blank fails with email_unconfigured:
+ *                   there is no default, so no env can fall into a mode by accident. send (production only): sent through the
  *                   provider. off: nothing is sent or written (a kill switch; sends fail with
  *                   email_off). Any other value fails with email_unconfigured.
  *   EMAIL_PROVIDER  resend (default) or postmark. One adapter module each (./providers.js).
@@ -25,13 +27,12 @@ import { normalizeEmail } from "../auth/identity.js";
 import { PROVIDERS } from "./providers.js";
 
 export const EMAIL_MODES = Object.freeze(["capture", "send", "off"]);
-export const DEFAULT_EMAIL_MODE = "capture";
 export const DEFAULT_EMAIL_PROVIDER = "resend";
 export const DEFAULT_EMAIL_FROM = "boardpost <login@boardpost.app>";
 export const EMAIL_TIMEOUT_MS = 5000;
 export const MAX_SUBJECT_CHARS = 200;
 const TAG = /^[a-z][a-z0-9_]{0,39}$/;
-// "name <local@domain>" or a bare address; the name can't hold <, >, quotes or line breaks.
+// "name <local@domain>" or "<local@domain>"; the name can't hold <, >, quotes or line breaks.
 const FROM = /^(?:([^<>"\r\n]{1,80}) )?<([^<>\s]+)>$/;
 
 export class EmailError extends Error {
@@ -44,10 +45,9 @@ export class EmailError extends Error {
   }
 }
 
-/** The env's email mode. Unset means capture; an unknown value is returned as is (and refused). */
+/** The env's EMAIL_MODE, trimmed ("" when unset). sendEmail refuses "" and unknown values. */
 export function emailMode(env) {
-  const mode = String(env?.EMAIL_MODE ?? "").trim();
-  return mode || DEFAULT_EMAIL_MODE;
+  return String(env?.EMAIL_MODE ?? "").trim();
 }
 
 /**
@@ -61,6 +61,7 @@ export function emailMode(env) {
 export async function sendEmail(env, message, { fetch = globalThis.fetch, now = new Date() } = {}) {
   const clean = checkMessage(message);
   const mode = emailMode(env);
+  if (!mode) throw new EmailError("email_unconfigured", "EMAIL_MODE is not set.");
   if (!EMAIL_MODES.includes(mode)) throw new EmailError("email_unconfigured", `EMAIL_MODE must be one of: ${EMAIL_MODES.join(", ")}.`);
   if (mode === "off") throw new EmailError("email_off", "Email is turned off (EMAIL_MODE=off).");
 
@@ -76,7 +77,7 @@ export async function sendEmail(env, message, { fetch = globalThis.fetch, now = 
   }
 
   const providerName = String(env?.EMAIL_PROVIDER ?? "").trim() || DEFAULT_EMAIL_PROVIDER;
-  const provider = PROVIDERS[providerName];
+  const provider = Object.hasOwn(PROVIDERS, providerName) ? PROVIDERS[providerName] : null;
   if (!provider) throw new EmailError("email_unconfigured", `EMAIL_PROVIDER must be one of: ${Object.keys(PROVIDERS).join(", ")}.`);
   const from = String(env?.EMAIL_FROM ?? "").trim() || DEFAULT_EMAIL_FROM;
   if (!FROM.test(from)) throw new EmailError("email_unconfigured", 'EMAIL_FROM must look like "name <address>".');
