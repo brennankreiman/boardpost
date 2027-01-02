@@ -32,6 +32,8 @@ import { canonicalJson, rowAsSubmission } from "../moderation/index.js";
 import { ROW_COLUMNS, duplicatesFor, exactDuplicatesFor, liveRowsByDate, toPendingEvent } from "../moderation/pending-event.js";
 
 export const MAX_EDIT_BODY_BYTES = 16 * 1024;
+// The admin pages get duplicates[] with the other event's name and eventDate.
+const NAMED = Object.freeze({ named: true });
 export const MAX_REASON_CHARS = 280;
 export const RATE_LIMIT_RETRY_AFTER_SECONDS = 60;
 
@@ -221,13 +223,13 @@ async function decide(call, body, id, attempt) {
 
   if (!changed.length) {
     const live = await liveRowsByDate(call.db, row.board, [row.event_date]);
-    return finish(call, jsonResponse(200, { event: toPendingEvent(row, duplicatesFor(row, live.get(row.event_date) ?? [])), changed: [] }));
+    return finish(call, jsonResponse(200, { event: toPendingEvent(row, duplicatesFor(row, live.get(row.event_date) ?? [], NAMED)), changed: [] }));
   }
 
   // Exact duplicates among other live rows on the (new) date: the partial unique indexes would
   // refuse the UPDATE anyway; this answers with which row it is.
   const live = await liveRowsByDate(call.db, row.board, [after.event_date]);
-  const duplicates = exactDuplicatesFor(after, live.get(after.event_date) ?? []);
+  const duplicates = exactDuplicatesFor(after, live.get(after.event_date) ?? [], NAMED);
   if (duplicates.length) {
     return finish(call, errorResponse(409, "duplicate", "Another live event has this name or registration URL on this date.", {}, { detail: { duplicates } }));
   }
@@ -246,7 +248,7 @@ async function decide(call, body, id, attempt) {
     .bind(...changed.map((name) => changes[name].to), after.name_key, after.url_key, stamp, row.id, body.expectedRevision);
 
   const otherLive = (live.get(after.event_date) ?? []).filter((other) => other.id !== row.id);
-  const response = jsonResponse(200, { event: toPendingEvent(after, duplicatesFor(after, otherLive)), changed });
+  const response = jsonResponse(200, { event: toPendingEvent(after, duplicatesFor(after, otherLive, NAMED)), changed });
   const text = await response.clone().text();
 
   let results;

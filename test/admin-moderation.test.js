@@ -182,6 +182,19 @@ describe("admin moderation wrappers", { skip }, () => {
     assert.deepEqual(body, { email: ADMIN_EMAIL, rejectReasonCodes: ["spam", "off_topic", "profanity", "inappropriate", "duplicate", "other"] });
   });
 
+  it("duplicates[] carry the other event's name and eventDate, in the list and in the publish 409", async (t) => {
+    t.mock.method(console, "log", () => {});
+    const { db, env } = await setup();
+    // A stored key from an older normalization lets two live rows share a name (see duplicatesFor).
+    await insertEvent(db, { id: "evt-twin", name: "pending one", name_key: "legacy-key", status: "published", event_date: "2027-05-01", registration_deadline: "2027-04-01" });
+    const expected = [{ id: "evt-twin", status: "published", match: "name", name: "pending one", eventDate: "2027-05-01" }];
+    const list = await admin(env, "/api/admin/pending");
+    assert.deepEqual(list.body.items.find((e) => e.id === "evt-p1").duplicates, expected);
+    const publish = await admin(env, "/api/admin/events/evt-p1/publish", { method: "POST", body: { expectedRevision: 1 } });
+    assert.equal(publish.res.status, 409);
+    assert.deepEqual(publish.body.error.detail.duplicates, expected);
+  });
+
   it("history shows the admin's actions by email next to Bearer-token actions", async (t) => {
     t.mock.method(console, "log", () => {});
     const { db, env } = await setup();
@@ -219,6 +232,18 @@ describe("the Bearer API is unchanged", { skip }, () => {
     assert.equal(ok.status, 200);
     const log = logs(db).at(-1);
     assert.deepEqual([log.actor, log.actor_version], ["admin:owner", "curl@2"]);
+  });
+
+  it("duplicates[] keep the short {id, status, match} shape", async (t) => {
+    t.mock.method(console, "log", () => {});
+    const { db, env } = await setup();
+    await insertEvent(db, { id: "evt-twin", name: "pending one", name_key: "legacy-key", status: "published", event_date: "2027-05-01", registration_deadline: "2027-04-01" });
+    const short = [{ id: "evt-twin", status: "published", match: "name" }];
+    const list = await handleModeration(new Request(`${HOST}/api/moderation/pending`, { headers: { Authorization: "Bearer admin-secret" } }), env);
+    assert.deepEqual((await list.json()).items.find((e) => e.id === "evt-p1").duplicates, short);
+    const publish = await bearer(env, "/api/moderation/evt-p1/publish", { actor: { version: "curl" }, decision: "approve", expectedRevision: 1 });
+    assert.equal(publish.status, 409);
+    assert.deepEqual((await publish.json()).error.detail.duplicates, short);
   });
 
   it("an Access token opens nothing on /api/moderation, and a Bearer token opens nothing on /api/admin", async (t) => {

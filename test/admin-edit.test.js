@@ -206,7 +206,7 @@ describe("edit: POST /api/admin/events/:id/edit", { skip }, () => {
     assert.equal(res.status, 409);
     const { error } = await res.json();
     assert.equal(error.code, "duplicate");
-    assert.deepEqual(error.detail.duplicates, [{ id: "evt-other", status: "published", match: "name" }]);
+    assert.deepEqual(error.detail.duplicates, [{ id: "evt-other", status: "published", match: "name", name: "Harvest Crit", eventDate: "2027-05-08" }]);
     // Same name on another date is fine.
     assert.equal((await edit(db, "evt-edit1", { expectedRevision: 1, fields: { name: "Harvest Crit" } })).status, 200);
   });

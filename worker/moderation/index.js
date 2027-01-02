@@ -90,6 +90,7 @@ export async function handleAdminModeration(request, env, { actor, route, path, 
     route,
     path,
     authenticate: async () => actor,
+    namedDuplicates: true,
     bodyDefaults: (body) =>
       body && typeof body === "object" && !Array.isArray(body)
         ? { ...(route.action === "publish" ? { decision: "approve" } : {}), ...body, actor: { version: ADMIN_WEB_VERSION } }
@@ -104,7 +105,7 @@ function isAdminActor(actor) {
   return typeof actor === "string" && /^admin:[^:\s]+@[^:\s]+$/.test(actor);
 }
 
-async function runModeration(request, env, { now, registry, route, path, authenticate, bodyDefaults = (body) => body }) {
+async function runModeration(request, env, { now, registry, route, path, authenticate, bodyDefaults = (body) => body, namedDuplicates = false }) {
   const call = {
     db: env?.DB,
     env,
@@ -113,6 +114,7 @@ async function runModeration(request, env, { now, registry, route, path, authent
     route,
     path,
     bodyDefaults,
+    duplicateOptions: { named: namedDuplicates },
     requestId: request.headers.get("cf-ray") || crypto.randomUUID(),
     log: { event_id: null, actor: "unauthenticated", action: route.action },
   };
@@ -224,7 +226,7 @@ async function listPending(call, params) {
 
   const rows = results.slice(0, limit);
   const live = await liveRowsByDate(call.db, board, rows.map((row) => row.event_date));
-  const items = rows.map((row) => toPendingEvent(row, duplicatesFor(row, live.get(row.event_date) ?? [])));
+  const items = rows.map((row) => toPendingEvent(row, duplicatesFor(row, live.get(row.event_date) ?? [], call.duplicateOptions)));
   const last = rows[rows.length - 1];
   const nextCursor = results.length > limit ? encodeCursor([last.created_at, last.id]) : null;
   return finish(call, jsonResponse(200, { items, nextCursor }));
@@ -359,7 +361,7 @@ async function decide(call, body, id, attempt) {
   // 10. Exact duplicates among other live rows (publish only).
   if (action === "publish") {
     const live = await liveRowsByDate(call.db, row.board, [row.event_date]);
-    const duplicates = exactDuplicatesFor(row, live.get(row.event_date) ?? []);
+    const duplicates = exactDuplicatesFor(row, live.get(row.event_date) ?? [], call.duplicateOptions);
     if (duplicates.length) {
       return finish(call, errorResponse(409, "duplicate", "Another live event has this name or registration URL on this date.", {}, { detail: { duplicates } }));
     }
@@ -423,7 +425,7 @@ async function commit(call, row, body) {
 
   // duplicates[] is over other rows, so it can be computed before the write.
   const live = await liveRowsByDate(call.db, row.board, [row.event_date]);
-  const response = jsonResponse(200, { event: toPendingEvent(after, duplicatesFor(after, live.get(row.event_date) ?? [])) });
+  const response = jsonResponse(200, { event: toPendingEvent(after, duplicatesFor(after, live.get(row.event_date) ?? [], call.duplicateOptions)) });
   const text = await response.clone().text();
 
   const results = await call.db.batch([
