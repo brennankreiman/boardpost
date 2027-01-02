@@ -100,6 +100,30 @@ describe("GET /api/admin/events", { skip }, () => {
     assert.deepEqual(seen, ["evt-stage", "evt-a", "evt-b", "evt-late"]);
   });
 
+  it("from reaches back the full 14 days: an event starting 13 days before from, ending on from, is listed", async () => {
+    const db = createD1({ schemaOnly: true });
+    await insertEvent(db, { id: "evt-long", name: "Fortnight Tour", event_date: "2027-04-21", end_date: "2027-05-04", registration_deadline: "2027-04-01" });
+    await insertEvent(db, { id: "evt-done", name: "Ended Tour", event_date: "2027-04-20", end_date: "2027-05-03", registration_deadline: "2027-04-01" });
+    const list = async (query) => ids(await (await handleEventList(new Request(`${HOST}/api/admin/events?${query}`), { DB: db })).json());
+    assert.deepEqual(await list("from=2027-05-04"), ["evt-long"]);
+    assert.deepEqual(await list("from=2027-05-05"), []);
+  });
+
+  it("a cursor ending on a non-ASCII name resumes after it (the cursor is UTF-8)", async () => {
+    const db = createD1({ schemaOnly: true });
+    await insertEvent(db, { id: "evt-u1", name: "Éclair A", event_date: "2027-06-20", registration_deadline: "2027-06-01" });
+    await insertEvent(db, { id: "evt-u2", name: "Éclair B", event_date: "2027-06-20", registration_deadline: "2027-06-01" });
+    await insertEvent(db, { id: "evt-u3", name: "Ñandú Ride", event_date: "2027-06-20", registration_deadline: "2027-06-01" });
+    const seen = [];
+    let cursor = null;
+    do {
+      const page = await (await handleEventList(new Request(`${HOST}/api/admin/events?limit=1${cursor ? `&cursor=${cursor}` : ""}`), { DB: db })).json();
+      seen.push(...ids(page));
+      cursor = page.nextCursor;
+    } while (cursor && seen.length < 10);
+    assert.deepEqual(seen, ["evt-u1", "evt-u2", "evt-u3"]);
+  });
+
   it("a cursor survives a non-ASCII name (names sort by code point)", async () => {
     const db = createD1({ schemaOnly: true });
     await insertEvent(db, { id: "evt-x1", name: "Éclair Gravel", event_date: "2027-06-20", registration_deadline: "2027-06-01" });
