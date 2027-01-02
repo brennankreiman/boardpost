@@ -17,6 +17,7 @@ import {
 import {
   categoryKey,
   documentTitle,
+  eventDatesLabel,
   eventDatesText,
   eventShareUrl,
   groupByMonth,
@@ -83,6 +84,7 @@ const detailCategory = document.getElementById("detail-category");
 const detailTitle = document.getElementById("detail-title");
 const detailLocation = document.getElementById("detail-location");
 const detailEventDate = document.getElementById("detail-event-date");
+const detailEventDateLabel = document.getElementById("detail-event-date-label");
 const detailDeadlineWrap = document.getElementById("detail-deadline-wrap");
 const detailDeadline = document.getElementById("detail-deadline");
 const detailClosesSoon = document.getElementById("detail-closes-soon");
@@ -260,7 +262,7 @@ function detailBlock(event) {
       ${location}
       <div class="detail-facts">
         <div>
-          <span class="meta-label">Event date</span>
+          <span class="meta-label">${eventDatesLabel(event)}</span>
           <div class="meta-value">${escapeHtml(eventDatesText(event, { year: true }))}</div>
         </div>
         <div class="${deadlineClass(event.registrationDeadline)}">
@@ -549,6 +551,7 @@ function populateDetail(event) {
   detailTitle.textContent = event.name;
   detailLocation.hidden = !event.location;
   detailLocation.textContent = event.location || "";
+  detailEventDateLabel.textContent = eventDatesLabel(event);
   detailEventDate.textContent = eventDatesText(event, { year: true });
   detailDeadline.textContent = formatDate(event.registrationDeadline);
   detailDeadlineWrap.className = deadlineClass(event.registrationDeadline);
