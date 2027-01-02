@@ -4,6 +4,7 @@
  *   /admin, /admin/*, /admin.*         the admin page (static files from public/, behind the check)
  *   GET  /api/admin/whoami             {email, rejectReasonCodes} for whoever is signed in
  *   GET  /api/admin/history            recent moderation actions (worker/admin/history.js)
+ *   GET  /api/admin/dev/outbox         captured emails, EMAIL_MODE=capture only (worker/email/outbox.js)
  *   GET  /api/admin/events             events by date, any status, for the Published tab
  *   GET  /api/admin/events/:id         one event (worker/admin/events.js)
  *   POST /api/admin/events/:id/edit    edit an event's fields (worker/admin/edit.js)
@@ -24,6 +25,7 @@
 
 import { AccessError, verifyAccess } from "./access.js";
 import { handleEdit } from "./edit.js";
+import { handleOutbox } from "../email/outbox.js";
 import { handleEventGet, handleEventList } from "./events.js";
 import { handleHistory } from "./history.js";
 import { CURRENT_REJECT_REASON_CODES } from "../moderation/checks.js";
@@ -88,6 +90,10 @@ async function routeApi(request, env, pathname, identity, options) {
   if (pathname === "/api/admin/whoami") {
     if (!read) return methodNotAllowed("GET, HEAD");
     return Response.json({ email: identity.email, rejectReasonCodes: CURRENT_REJECT_REASON_CODES });
+  }
+  if (pathname === "/api/admin/dev/outbox") {
+    if (!read) return methodNotAllowed("GET, HEAD");
+    return handleOutbox(request, env);
   }
   if (pathname === "/api/admin/history") {
     if (!read) return methodNotAllowed("GET, HEAD");

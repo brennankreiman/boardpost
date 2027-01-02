@@ -482,7 +482,7 @@ describe("auth: nightly cleanup", { skip }, () => {
     const live = await createSession(d1, { userId: user.id, now: at(99 * DAY) });
     const signedOut = await createSession(d1, { userId: user.id, now: at(80 * DAY) });
     await revokeSession(d1, signedOut.token, { now: at(80 * DAY) }); // ended 20 days ago: kept
-    assert.deepEqual(await pruneAuth({ DB: d1 }, { now }), { magicLinks: 1, attempts: 1, sessions: 1 });
+    assert.deepEqual(await pruneAuth({ DB: d1 }, { now }), { magicLinks: 1, attempts: 1, sessions: 1, outbox: 0 });
     assert.deepEqual(rows(d1, "magic_link_tokens").map((r) => r.email), ["new@example.com"]);
     assert.equal(rows(d1, "auth_attempts").length, 1);
     assert.deepEqual(rows(d1, "sessions").map((r) => r.id).sort(), [live.session.id, signedOut.session.id].sort());
@@ -492,6 +492,6 @@ describe("auth: nightly cleanup", { skip }, () => {
   it("runs with the other nightly jobs", async (t) => {
     t.mock.method(console, "log", () => {});
     const report = await runNightly({ DB: db() }, { now: T0, githubFetch: async () => new Response("{}") });
-    assert.deepEqual(report.authPrune, { magicLinks: 0, attempts: 0, sessions: 0 });
+    assert.deepEqual(report.authPrune, { magicLinks: 0, attempts: 0, sessions: 0, outbox: 0 });
   });
 });
