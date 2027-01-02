@@ -10,6 +10,7 @@
  * - /sitemap.xml: the board plus a link for every upcoming published event.
  */
 
+import { lastEventDay } from "../public/lib/end-date.js";
 import { earliestToday } from "../public/lib/validate-submission.js";
 import { findPublishedEvent, isEventId } from "./events.js";
 
@@ -54,7 +55,10 @@ export function eventUrl(origin, id) {
  * escape for their context.
  */
 export function eventMeta(event, origin) {
-  const parts = [longDate.format(asUtc(event.eventDate))];
+  const last = lastEventDay(event);
+  // Multi-day: "Sat, Apr 18, 2027 – Sun, Apr 20, 2027" (formatRange shares the year when it can).
+  const when = last === event.eventDate ? longDate.format(asUtc(event.eventDate)) : longDate.formatRange(asUtc(event.eventDate), asUtc(last));
+  const parts = [when];
   if (event.location) parts.push(event.location);
   parts.push(event.cost, `Register by ${shortDate.format(asUtc(event.registrationDeadline))}`);
   let description = `${parts.join(" · ")}.`;
@@ -74,7 +78,7 @@ export function eventJsonLd(event, origin) {
     "@type": "SportsEvent",
     name: event.name,
     startDate: event.eventDate,
-    endDate: event.eventDate,
+    endDate: lastEventDay(event),
     eventStatus: "https://schema.org/EventScheduled",
     eventAttendanceMode: "https://schema.org/OfflineEventAttendanceMode",
     url,

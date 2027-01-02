@@ -410,6 +410,7 @@ function rowAsSubmission(row) {
     cost: row.cost_text,
     category: row.category,
   };
+  if (row.end_date != null) body.endDate = row.end_date;
   if (row.location != null) body.location = row.location;
   if (row.registration_url != null) body.registrationUrl = row.registration_url;
   if (row.more_info_url != null) body.moreInfoUrl = row.more_info_url;

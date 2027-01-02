@@ -47,7 +47,7 @@ async function apiEvents(env) {
 }
 
 const byId = (a, b) => (a.id < b.id ? -1 : 1);
-const withSport = (event) => ({ sport: "cycling", ...event });
+const withSport = (event) => ({ sport: "cycling", endDate: null, ...event });
 
 /** Year-file events whose text stresses SQL quoting, comments, and Unicode. */
 const AWKWARD = [
@@ -98,7 +98,7 @@ const AWKWARD = [
 
 describe("round trip: year-file events → import SQL → D1 → GET /api/events", { skip }, () => {
   it("awkward text survives quoting, comments, and Unicode unchanged (NFD stays NFD)", async () => {
-    const DB = createD1({ through: "0001" });
+    const DB = createD1({ schemaOnly: true });
     await DB.exec(buildImportSql(AWKWARD));
     const events = await apiEvents({ DB });
     assert.deepEqual([...events].sort(byId), AWKWARD.map(withSport).sort(byId));
@@ -107,7 +107,7 @@ describe("round trip: year-file events → import SQL → D1 → GET /api/events
   });
 
   it("stores keys from public/lib for every imported row", async () => {
-    const DB = createD1({ through: "0001" });
+    const DB = createD1({ schemaOnly: true });
     await DB.exec(buildImportSql(AWKWARD));
     const { results } = await DB.prepare("SELECT id, name, registration_url, name_key, url_key FROM events").all();
     for (const row of results) {
@@ -159,7 +159,7 @@ describe("round trip: form → POST /api/submissions → D1 → issue and GET /a
   const trimmed = Object.fromEntries(Object.entries(form).map(([k, v]) => [k, v.trim()]));
 
   async function submitAndPublish() {
-    const DB = createD1({ through: "0001" });
+    const DB = createD1({ schemaOnly: true });
     const issues = [];
     const githubFetch = async (url, init = {}) => {
       if (url.includes("/search/issues")) return Response.json({ items: [] });
@@ -190,19 +190,20 @@ describe("round trip: form → POST /api/submissions → D1 → issue and GET /a
     const [event] = await apiEvents({ DB });
     const { id, ...rest } = event;
     assert.match(id, /^evt-[0-9a-f]{8}$/);
-    assert.deepEqual(rest, { sport: "cycling", ...trimmed, source: "submission" });
+    assert.deepEqual(rest, { sport: "cycling", endDate: null, ...trimmed, source: "submission" });
   });
 
   it("the issue's JSON object is the same event the D1 row serves", async () => {
     const { DB, issues } = await submitAndPublish();
     const [event] = await apiEvents({ DB });
-    const { sport, ...served } = event;
+    const { sport, endDate, ...served } = event;
+    assert.equal(endDate, null, "a one-day event: no endDate in the issue, null from the API");
     assert.equal(sport, "cycling");
     assert.deepEqual(issueJson(issues[0]), served);
   });
 
   it("the nightly retry opens an issue with the same JSON as the submit-time issue", async () => {
-    const DB = createD1({ through: "0001" });
+    const DB = createD1({ schemaOnly: true });
     const issues = [];
     const ok = async (url, init = {}) => {
       // The retry may first search for an issue already opened for the row: none here.
@@ -223,11 +224,15 @@ describe("round trip: form → POST /api/submissions → D1 → issue and GET /a
     const direct = issueJson(issues.pop());
 
     // Second: GitHub is down at submit time, and the retry opens the issue later.
-    const DB2 = createD1({ through: "0001" });
+    const DB2 = createD1({ schemaOnly: true });
     const env2 = { ...env, DB: DB2 };
     const down = async () => new Response("down", { status: 502 });
     assert.equal((await handleSubmission(request(), env2, { githubFetch: down })).status, 201);
-    const result = await retryGithubIssues(env2, { githubFetch: ok, now: new Date(Date.now() + 11 * 60 * 1000) });
+    // "11 minutes later" from the row's own created_at (SQLite's real clock), not Date.now(), which
+    // another test in this file may have fixed: once the real date passed that fixed date, a
+    // Date.now()-based cutoff fell before created_at and the retry skipped the row.
+    const createdAt = await DB2.prepare("SELECT created_at FROM events").first("created_at");
+    const result = await retryGithubIssues(env2, { githubFetch: ok, now: new Date(Date.parse(createdAt) + 11 * 60 * 1000) });
     assert.deepEqual(result, { attempted: 1, created: 1, failed: 0 });
     const retried = issueJson(issues.pop());
 

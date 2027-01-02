@@ -60,7 +60,7 @@ describe("the server's date issues land on the form's fields", { skip: !hasSqlit
         headers: { Origin: origin, "Content-Type": "application/json" },
         body: JSON.stringify({ name: "Ride", eventDate: "2027-03-01", registrationDeadline: "2027-03-05", cost: "Free", category: "Road" }),
       }),
-      { DB: createD1({ through: "0001" }), ALLOWED_ORIGINS: origin, GITHUB_TOKEN: "" },
+      { DB: createD1({ schemaOnly: true }), ALLOWED_ORIGINS: origin, GITHUB_TOKEN: "" },
       { now: new Date("2027-03-10T18:00:00.000Z") }
     );
     assert.equal(res.status, 400);

@@ -258,6 +258,8 @@ describe("restore: round trip (export, wipe the published rows, restore, compare
   it("brings back every published event byte for byte and touches no other row", async () => {
     const db = createD1(); // all migrations, so the imported year files are published rows
     insert(db, { id: "evt-pub1", status: "published", name: "O'Brien's Crit", registration_url: "https://ex.com/r?a=1&b='x'", description: "Line one.\nLine two -- cash" });
+    // A multi-day event: main() must read endDate from the snapshot (allowEndDate) and write it back.
+    insert(db, { id: "evt-multi", status: "published", name: "Stage Race", event_date: "2027-06-01", end_date: "2027-06-05", registration_deadline: "2027-05-01" });
     insert(db, { id: "evt-pend", status: "pending", name: "Pending Ride" });
     insert(db, { id: "evt-rej", status: "rejected", name: "Rejected Ride" });
     insert(db, { id: "evt-can", status: "cancelled", name: "Cancelled Ride", published_at: "2027-01-05T00:00:00.000Z", published_by: "admin:owner" });
@@ -283,6 +285,7 @@ describe("restore: round trip (export, wipe the published rows, restore, compare
     const result = await main(["--snapshot", "2027-03-10", "--write"], { wrangler, bucket: BUCKET, now: restoredAt, log: () => {} });
     assert.equal(result.written, true);
     assert.deepEqual(result.missed, []);
+    assert.equal(db.sqlite.prepare("SELECT end_date FROM events WHERE id = 'evt-multi'").get().end_date, "2027-06-05");
     assert.equal(wrangler.writes().length, 1);
     for (const args of wrangler.calls) assert.ok(args.includes("--local") && !args.includes("--remote"), args.join(" "));
 

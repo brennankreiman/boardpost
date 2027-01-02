@@ -19,6 +19,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { findDuplicates, normalizeName, normalizeUrl } from "../public/lib/duplicates.js";
+import { endDateIssues } from "../public/lib/end-date.js";
 import { eventIssues } from "../public/lib/validate-event.js";
 
 const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -47,8 +48,12 @@ export function loadYearFiles(dir = EVENTS_DIR) {
 /**
  * The same checks on year files read through `readText(name)` (`index.json`, `<year>.json`), so
  * an R2 snapshot is validated exactly like the repo files (scripts/restore-from-r2.js).
+ *
+ * `allowEndDate`: R2 snapshots written since 0004 may carry endDate (multi-day events); the
+ * restore allows it and checks it with public/lib/end-date.js. The frozen repo files never have
+ * one, and buildImportSql (0002, which predates the column) must never see one.
  */
-export function parseYearFiles(readText, { label = "year files" } = {}) {
+export function parseYearFiles(readText, { label = "year files", allowEndDate = false } = {}) {
   const { years } = JSON.parse(readText("index.json"));
   if (!Array.isArray(years) || years.length === 0) throw new Error("index.json lists no years");
 
@@ -61,8 +66,9 @@ export function parseYearFiles(readText, { label = "year files" } = {}) {
     for (const event of rows) {
       const label = `${year}.json ${event?.id ?? "(no id)"}`;
       for (const issue of eventIssues(event)) problems.push(`${label}: ${issue}`);
+      if (allowEndDate) for (const issue of endDateIssues(event)) problems.push(`${label}: ${issue}`);
       for (const key of Object.keys(event ?? {})) {
-        if (!KNOWN_FIELDS.has(key)) problems.push(`${label}: unknown field ${key}`);
+        if (!KNOWN_FIELDS.has(key) && !(allowEndDate && key === "endDate")) problems.push(`${label}: unknown field ${key}`);
       }
       if (event?.eventDate?.slice(0, 4) !== String(year)) problems.push(`${label}: eventDate is not in ${year}`);
       if (!["seed", "submission"].includes(event?.source)) problems.push(`${label}: source must be seed or submission`);

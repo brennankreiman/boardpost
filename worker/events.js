@@ -8,6 +8,7 @@
  */
 
 import { isKnownSport } from "../public/lib/categories.js";
+import { MAX_EVENT_DAYS, addDays } from "../public/lib/end-date.js";
 import { isISODate } from "../public/lib/validate-event.js";
 
 export const MAX_EVENTS = 1000;
@@ -26,6 +27,7 @@ const COLUMNS = [
   "sport",
   "name",
   "event_date",
+  "end_date",
   "registration_deadline",
   "cost_text",
   "category",
@@ -69,7 +71,8 @@ export async function handleEvents(request, env, { now = new Date() } = {}) {
   if (from !== null && to !== null && from > to) {
     return errorResponse(400, "invalid_range", "from must not be after to.");
   }
-  // Neither bound: upcoming from today (UTC). Only `to`: no lower bound (filterEvents parity).
+  // Neither bound: upcoming from today (UTC), including events still running today. Only `to`:
+  // no lower bound (filterEvents parity). `to` bounds the start date.
   if (from === null && to === null) {
     from = now.toISOString().slice(0, 10);
   }
@@ -86,8 +89,11 @@ export async function handleEvents(request, env, { now = new Date() } = {}) {
     binds.push(sport);
   }
   if (from !== null) {
-    where.push("event_date >= ?");
-    binds.push(from);
+    // An event counts from `from` while it is still running: multi-day events stay on the board
+    // (and in a range) through their end date. The first bound keeps this a range scan on the
+    // index: no event starts more than MAX_EVENT_DAYS - 1 days before its end.
+    where.push("event_date >= ?", "(event_date >= ? OR end_date >= ?)");
+    binds.push(addDays(from, -(MAX_EVENT_DAYS - 1)), from, from);
   }
   if (to !== null) {
     where.push("event_date <= ?");
@@ -157,13 +163,17 @@ function notFound() {
   return errorResponse(404, "not_found", "No published event has this id.");
 }
 
-/** D1 row to today's public event shape plus `sport`. Empty optional fields are omitted, as in the year files. */
+/**
+ * D1 row to today's public event shape plus `sport`. Empty optional fields are omitted, as in the
+ * year files, except endDate, which is always present: YYYY-MM-DD, or null for a one-day event.
+ */
 export function toEvent(row) {
   const event = {
     id: row.id,
     sport: row.sport,
     name: row.name,
     eventDate: row.event_date,
+    endDate: row.end_date ?? null,
     registrationDeadline: row.registration_deadline,
     cost: row.cost_text,
     category: row.category,

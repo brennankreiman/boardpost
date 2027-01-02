@@ -13,9 +13,7 @@ const ADMIN = "admin-secret-for-tests";
 const REGISTRY = { "apc-test": ["AP-01", "AP-02"] };
 
 function setup({ env = {}, registry, now } = {}) {
-  const db = createD1({ through: "0001" });
-  // 0003 only adds log columns; apply it on top of the bare schema.
-  db.sqlite.exec(readFileSync(new URL("../migrations/0003_moderation_log_details.sql", import.meta.url), "utf8"));
+  const db = createD1({ schemaOnly: true });
   const fullEnv = { DB: db, MODERATION_TOKEN: BOT, MODERATION_ADMIN_TOKEN: ADMIN, BOT_PUBLISH_ENABLED: "false", ...env };
   const options = {};
   if (registry) options.registry = registry;

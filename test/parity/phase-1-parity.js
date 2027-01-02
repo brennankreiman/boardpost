@@ -103,9 +103,10 @@ export async function apiBoard(getEvents, view) {
   return { events, truncated: data.truncated, query };
 }
 
+/** The API event without what only the API has: `sport`, and `endDate` when null (the year files have no end dates). */
 function withoutSport(event) {
-  const { sport, ...rest } = event;
-  return rest;
+  const { sport, endDate, ...rest } = event;
+  return endDate == null ? rest : { ...rest, endDate };
 }
 
 function byDate(events) {

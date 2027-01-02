@@ -46,13 +46,14 @@ const LIVE = new Set(["pending", "published"]);
 
 /** The D1 columns a restore reads: the year-file fields plus what the plan needs. */
 export const ROW_COLUMNS = [
-  "id", "board", "status", "sport", "revision", "name", "event_date", "registration_deadline", "cost_text",
+  "id", "board", "status", "sport", "revision", "name", "event_date", "end_date", "registration_deadline", "cost_text",
   "category", "location", "registration_url", "more_info_url", "description", "source", "name_key", "url_key",
 ];
 // Year-file key -> D1 column, for the fields a restore writes.
 const FIELDS = [
   ["name", "name"],
   ["eventDate", "event_date"],
+  ["endDate", "end_date"],
   ["registrationDeadline", "registration_deadline"],
   ["cost", "cost_text"],
   ["category", "category"],
@@ -293,7 +294,7 @@ export async function main(argv, { wrangler = runWrangler, bucket, now = new Dat
     if (!files.has(file)) files.set(file, wrangler(["r2", "object", "get", `${name}/${prefix}${file}`, "--pipe", ...scope]));
     return files.get(file);
   };
-  const events = parseYearFiles(readText, { label: `snapshot ${opts.snapshot}` });
+  const events = parseYearFiles(readText, { label: `snapshot ${opts.snapshot}`, allowEndDate: true });
 
   const select = `SELECT ${ROW_COLUMNS.join(", ")} FROM events ORDER BY id`;
   const rows = d1Rows(wrangler(["d1", "execute", "DB", "--json", "--command", select, ...scope]));

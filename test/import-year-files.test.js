@@ -103,7 +103,7 @@ describe("migrations stay additive", () => {
 
 describe("year files → D1 → GET /api/events", { skip: !hasSqlite && "node:sqlite is not available" }, () => {
   const files = loadYearFiles();
-  const withSport = (event) => ({ sport: "cycling", ...event });
+  const withSport = (event) => ({ sport: "cycling", endDate: null, ...event });
 
   it("returns every file event unchanged, plus sport, in date, name, id order", async () => {
     const env = { DB: createD1() };
@@ -154,7 +154,7 @@ describe("year files → D1 → GET /api/events", { skip: !hasSqlite && "node:sq
   });
 
   it("does not insert a second live copy of an event a submission already added", () => {
-    const db = createD1({ through: "0001" }).sqlite;
+    const db = createD1({ schemaOnly: true }).sqlite;
     const event = files[0];
     db.prepare(
       `INSERT INTO events (id, name, event_date, registration_deadline, cost_text, category, source, name_key)

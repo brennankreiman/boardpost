@@ -15,6 +15,8 @@ const YEAR_FILE_KEYS = [
   ["id", "id"],
   ["name", "name"],
   ["eventDate", "event_date"],
+  // Multi-day events only (0004). Omitted when null, so one-day events export exactly as before.
+  ["endDate", "end_date"],
   ["registrationDeadline", "registration_deadline"],
   ["cost", "cost_text"],
   ["registrationUrl", "registration_url"],

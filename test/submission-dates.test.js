@@ -17,7 +17,12 @@ const DEADLINE = "Register by must be on or before the event date.";
 
 describe("date-rule messages", () => {
   it("are the visitor copy the form maps to its fields", () => {
-    assert.deepEqual(DATE_ISSUES, { eventDatePast: PAST, deadlineAfterEvent: DEADLINE });
+    assert.deepEqual(DATE_ISSUES, {
+      eventDatePast: PAST,
+      deadlineAfterEvent: DEADLINE,
+      endBeforeEvent: "The end date must be on or after the event date.",
+      endTooLong: "An event can run for at most 14 days.",
+    });
     assert.ok(Object.isFrozen(DATE_ISSUES));
   });
 });
@@ -100,7 +105,7 @@ function post(body) {
 }
 
 describe("POST /api/submissions applies the date rules", { skip }, () => {
-  const env = () => ({ DB: createD1({ through: "0001" }), ALLOWED_ORIGINS: ORIGIN, GITHUB_TOKEN: "" });
+  const env = () => ({ DB: createD1({ schemaOnly: true }), ALLOWED_ORIGINS: ORIGIN, GITHUB_TOKEN: "" });
 
   it("refuses a past event or a late deadline with 400 invalid_submission, and writes nothing", async () => {
     const e = env();
@@ -134,8 +139,7 @@ describe("POST /api/submissions applies the date rules", { skip }, () => {
 
 describe("the date rules never apply to existing rows", { skip }, () => {
   it("the product owner can still publish a pending event whose date has passed, or whose deadline is after its date", async () => {
-    const db = createD1({ through: "0001" });
-    db.sqlite.exec(readFileSync(new URL("../migrations/0003_moderation_log_details.sql", import.meta.url), "utf8"));
+    const db = createD1({ schemaOnly: true });
     const rows = [
       { id: "evt-pastdate", name: "Over Already", event_date: "2026-11-01", registration_deadline: "2026-10-01" },
       { id: "evt-latedead", name: "Late Deadline", event_date: "2027-06-01", registration_deadline: "2027-06-05" },
@@ -166,7 +170,7 @@ describe("the date rules never apply to existing rows", { skip }, () => {
   it("the year-file import still loads every event, past ones included", () => {
     const events = loadYearFiles();
     assert.ok(events.some((event) => event.eventDate < "2027-01-01"), "the import has past events");
-    const db = createD1({ through: "0001" });
+    const db = createD1({ schemaOnly: true });
     db.sqlite.exec(buildImportSql(events));
     assert.equal(db.sqlite.prepare("SELECT COUNT(*) AS n FROM events WHERE status = 'published'").get().n, events.length);
   });
