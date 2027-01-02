@@ -31,6 +31,8 @@ export async function signInUser(db, email, { now }) {
  * @returns {Promise<{ user, session, token, purpose, inviteId } | { error: "invalid_link" | "disabled" }>}
  */
 export async function completeSignIn(db, linkToken, { ipPrefix = null, userAgent = null, now }) {
+  // The link is used up before the session exists: if a later step fails, the person asks for
+  // a new link. That's the safe side (a link can never sign in twice) and accepted.
   const link = await claimMagicLink(db, linkToken, { now });
   if (!link) return { error: "invalid_link" };
   const user = await signInUser(db, link.email, { now });

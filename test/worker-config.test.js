@@ -82,6 +82,9 @@ describe("wrangler.jsonc deployed envs (resolved by wrangler)", () => {
         // Placeholders until the PO supplies the Access team domain and audience tag.
         ACCESS_TEAM_DOMAIN: "",
         ACCESS_AUD: "",
+        // Staging captures sign-in emails to D1 and never sends.
+        EMAIL_MODE: "capture",
+        EMAIL_PROVIDER: "resend",
       },
       secrets: { required: [] },
       d1_databases: [
@@ -107,6 +110,10 @@ describe("wrangler.jsonc deployed envs (resolved by wrangler)", () => {
         // Placeholders until the PO supplies the Access team domain and audience tag.
         ACCESS_TEAM_DOMAIN: "",
         ACCESS_AUD: "",
+        // Only production sends. EMAIL_API_KEY and TURNSTILE_SECRET are secrets the PO sets,
+        // not required, so sign-in fails closed until then.
+        EMAIL_MODE: "send",
+        EMAIL_PROVIDER: "resend",
       },
       secrets: { required: ["GITHUB_TOKEN"] },
       d1_databases: [

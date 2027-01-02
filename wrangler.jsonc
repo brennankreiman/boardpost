@@ -49,7 +49,12 @@
     // Admin sign-in (Cloudflare Access). Empty locally: /admin* refuses every request.
     // ADMIN_EMAILS is an optional Worker secret, never a var (docs/api/moderation-runbook.md).
     "ACCESS_TEAM_DOMAIN": "",
-    "ACCESS_AUD": ""
+    "ACCESS_AUD": "",
+    // Organizer sign-in email (worker/email/). capture writes to D1 email_outbox instead of
+    // sending. The sender is fixed in code (no address in vars). EMAIL_API_KEY and
+    // TURNSTILE_SECRET are Worker secrets, never vars.
+    "EMAIL_MODE": "capture",
+    "EMAIL_PROVIDER": "resend"
   },
   "secrets": {
     "required": ["GITHUB_TOKEN"]
@@ -100,7 +105,11 @@
         // ADMIN_EMAILS, is a Worker secret, never a var here: this repo is public. It stays out of
         // secrets.required because unset means no allowlist (docs/api/moderation-runbook.md).
         "ACCESS_TEAM_DOMAIN": "",
-        "ACCESS_AUD": ""
+        "ACCESS_AUD": "",
+        // Organizer sign-in email (worker/email/). Staging captures to D1 email_outbox (read at
+        // /api/admin/dev/outbox) and never sends, so QA doesn't use the provider's daily quota.
+        "EMAIL_MODE": "capture",
+        "EMAIL_PROVIDER": "resend"
       },
       "secrets": {
         "required": []
@@ -144,7 +153,12 @@
         // ADMIN_EMAILS, is a Worker secret, never a var here: this repo is public. It stays out of
         // secrets.required because unset means no allowlist (docs/api/moderation-runbook.md).
         "ACCESS_TEAM_DOMAIN": "",
-        "ACCESS_AUD": ""
+        "ACCESS_AUD": "",
+        // Organizer sign-in email (worker/email/). Production sends through the provider. Until
+        // the PO sets the EMAIL_API_KEY and TURNSTILE_SECRET secrets, sign-in fails closed (503).
+        // They stay out of secrets.required so deploys don't block on them before launch.
+        "EMAIL_MODE": "send",
+        "EMAIL_PROVIDER": "resend"
       },
       "secrets": {
         "required": ["GITHUB_TOKEN"]

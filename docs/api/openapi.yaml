@@ -633,6 +633,46 @@ paths:
         "405": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
 
+  /api/admin/dev/outbox:
+    get:
+      tags: [admin]
+      summary: Captured emails, newest first (EMAIL_MODE=capture only; for QA)
+      description: >-
+        With EMAIL_MODE=capture (dev and staging), outgoing emails such as sign-in links are written to
+        D1 instead of sent. This lists them. Any other mode answers 404, so production never shows it.
+        Kept 7 days. See docs/api/organizer-sign-in.md.
+      security: [{ cloudflareAccess: [] }]
+      parameters:
+        - { name: to, in: query, schema: { type: string, format: email } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        "200":
+          description: The newest captured emails.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: integer }
+                        to: { type: string }
+                        subject: { type: string }
+                        text: { type: string }
+                        html: { type: [string, "null"] }
+                        tag: { type: string, example: sign_in }
+                        createdAt: { type: string, format: date-time }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
   /api/admin/history:
     get:
       tags: [admin]
