@@ -11,6 +11,7 @@ Phase 3, slice 1. Organizers sign in with an emailed magic link. The code is in 
 | `EMAIL_API_KEY` | secret | not needed | not needed | the Resend API key |
 | `TURNSTILE_SECRET` | secret | a Turnstile test secret (localhost only) | the widget's secret key | the widget's secret key |
 
+- `EMAIL_MODE` has no default. Every scope in wrangler.jsonc, local dev included, sets it. If it's unset or blank, sending fails with `email_unconfigured` and the outbox route is a 404.
 - **capture** writes each email to D1 `email_outbox` instead of sending it. QA reads it at `GET /api/admin/dev/outbox?to=<email>` (admin sign-in). Outside capture mode that route is a 404. Captured emails are deleted after 7 days.
 - **send** sends through the provider. Only production uses it.
 - **off** sends and writes nothing. This is the kill switch: sign-in then answers "can't send right now".
