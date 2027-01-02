@@ -1336,6 +1336,55 @@ button.overview-month:hover {
   }
 }
 
+/* Site footer (B7): four short blocks, one row on wide screens, stacked on phones. */
+.site-footer {
+  position: relative;
+  z-index: 1;
+  margin-top: var(--space-2xl);
+  padding: var(--space-xl) clamp(1.25rem, 4vw, 3.5rem) var(--space-2xl);
+  border-top: 1px solid var(--color-border);
+  color: var(--color-text-muted);
+  font-size: var(--text-sm);
+  line-height: var(--leading-body);
+}
+
+.footer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--space-lg) var(--space-xl);
+}
+
+.site-footer h2 {
+  margin: 0 0 var(--space-2xs);
+  color: var(--color-text);
+  font-family: var(--font-serif);
+  font-size: var(--text-xl);
+  font-weight: var(--weight-medium);
+}
+
+.site-footer p {
+  margin: 0;
+}
+
+.site-footer a {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height);
+  color: var(--color-text);
+  font-weight: var(--weight-semibold);
+  text-underline-offset: 0.15em;
+}
+
+.site-footer a:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+  border-radius: 4px;
+}
+
+.site-footer .footer-legal {
+  margin-top: var(--space-lg);
+}
+
 /* D33: no entrance animation, hover lift, or transitions for people who ask for less motion. */
 @media (prefers-reduced-motion: reduce) {
   *,

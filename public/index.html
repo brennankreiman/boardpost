@@ -37,7 +37,7 @@
     <header class="site-header">
       <div class="brand-block">
         <h1 class="brand">boardpost</h1>
-        <p class="tagline">Public events, posted in one place.</p>
+        <p class="tagline">Upcoming events, with dates, deadlines and signup links.</p>
       </div>
       <div class="header-actions">
         <button type="button" class="btn btn-primary" id="open-form">Submit an event</button>
@@ -98,6 +98,39 @@
 
       <section class="board" id="board" aria-label="Events"></section>
     </main>
+
+    <footer class="site-footer">
+      <div class="footer-grid">
+        <section aria-labelledby="footer-about">
+          <h2 id="footer-about">About</h2>
+          <p>
+            boardpost is a public board of upcoming events, with the date, register-by deadline, cost and
+            signup link for each one. It's free to use and free to post.
+          </p>
+        </section>
+        <section aria-labelledby="footer-review">
+          <h2 id="footer-review">How listings are reviewed</h2>
+          <p>
+            Anyone can submit an event. Each submission is checked before it appears: that it's a real public
+            event, that the details and links work, and that it isn't already on the board. Approved events
+            usually show up within a few days.
+          </p>
+        </section>
+        <section aria-labelledby="footer-contact">
+          <h2 id="footer-contact">Contact</h2>
+          <p><a href="mailto:hello@boardpost.app">hello@boardpost.app</a></p>
+        </section>
+        <section aria-labelledby="footer-privacy">
+          <h2 id="footer-privacy">Privacy</h2>
+          <p>
+            boardpost has no accounts and sets no tracking cookies. We use Cloudflare Web Analytics, a
+            cookie-free tool that counts page views without identifying you. When you submit an event, we
+            store only the event details you enter. We don't ask for your name or email.
+          </p>
+        </section>
+      </div>
+      <p class="footer-legal">© <span id="footer-year">2026</span> boardpost</p>
+    </footer>
 
     <dialog id="event-dialog" class="event-dialog" aria-labelledby="event-form-title">
       <form id="event-form">
