@@ -37,6 +37,10 @@ const SCOPES = {
   [BOT_ACTOR]: new Set(["list_pending", "publish", "reject", "flag"]),
   [ADMIN_ACTOR]: new Set(["list_pending", "publish", "reject", "unpublish"]),
 };
+/** A signed-in admin (admin:<email>) has the admin token's scopes. */
+function scopesFor(actor) {
+  return SCOPES[actor] ?? (isAdminActor(actor) ? SCOPES[ADMIN_ACTOR] : new Set());
+}
 const EVENT_ID = /^evt-[0-9a-z-]{1,40}$/;
 const ACTION_PATH = /^\/api\/moderation\/([^/]+)\/(publish|reject|flag|unpublish)$/;
 const STORED = (status) => (status >= 200 && status < 300) || status === 409 || status === 412 || status === 422;
@@ -65,21 +69,59 @@ export async function handleModeration(request, env, { now = () => new Date(), r
   const url = new URL(request.url);
   const route = parseRoute(url.pathname);
   if (!route) return errorResponse(404, "not_found", "Not found.");
+  return runModeration(request, env, { now, registry, route, path: url.pathname, authenticate: () => actorFor(request, env) });
+}
 
+/**
+ * The same moderation calls for a signed-in admin (worker/admin/index.js, Cloudflare Access):
+ * the actor is `admin:<email>` with the admin token's scopes. The caller has already verified
+ * the sign-in, the same-origin check and the JSON content type. `actor.version` is set to
+ * ADMIN_WEB_VERSION (the browser has none to send), and publish defaults to decision "approve".
+ *
+ * @param {Request} request
+ * @param {object} env as for handleModeration
+ * @param {{ actor: string, route: { action: string, id: string | null }, path: string, now?: () => Date, registry?: Record<string, string[]> }} context
+ */
+export async function handleAdminModeration(request, env, { actor, route, path, now = () => new Date(), registry = registryFile }) {
+  if (!isAdminActor(actor)) throw new Error("handleAdminModeration needs an admin:<email> actor");
+  return runModeration(request, env, {
+    now,
+    registry,
+    route,
+    path,
+    authenticate: async () => actor,
+    namedDuplicates: true,
+    bodyDefaults: (body) =>
+      body && typeof body === "object" && !Array.isArray(body)
+        ? { ...(route.action === "publish" ? { decision: "approve" } : {}), ...body, actor: { version: ADMIN_WEB_VERSION } }
+        : body,
+  });
+}
+
+export const ADMIN_WEB_VERSION = "admin-web";
+
+/** A person signed in to the admin area (Cloudflare Access), not a token or the restore script. */
+function isAdminActor(actor) {
+  return typeof actor === "string" && /^admin:[^:\s]+@[^:\s]+$/.test(actor);
+}
+
+async function runModeration(request, env, { now, registry, route, path, authenticate, bodyDefaults = (body) => body, namedDuplicates = false }) {
   const call = {
     db: env?.DB,
     env,
     now,
     registry,
     route,
-    path: url.pathname,
+    path,
+    bodyDefaults,
+    duplicateOptions: { named: namedDuplicates },
     requestId: request.headers.get("cf-ray") || crypto.randomUUID(),
     log: { event_id: null, actor: "unauthenticated", action: route.action },
   };
 
   try {
     // 1. Authentication. Unauthenticated calls are logged with no body fields.
-    const actor = await actorFor(request, env);
+    const actor = await authenticate();
     if (!actor) {
       const refused = errorResponse(401, "unauthorized", "A valid moderation token is required.", { "WWW-Authenticate": "Bearer" });
       // Unauthenticated log rows share one limiter bucket, so a flood cannot grow the log
@@ -99,7 +141,7 @@ export async function handleModeration(request, env, { now = () => new Date(), r
       return errorResponse(503, "unavailable", "Moderation is not available right now.");
     }
 
-    return route.action === "list_pending" ? await listPending(call, url.searchParams) : await mutate(call, request);
+    return route.action === "list_pending" ? await listPending(call, new URL(request.url).searchParams) : await mutate(call, request);
   } catch (err) {
     console.error(JSON.stringify({ message: "moderation call failed", action: route.action, error: err instanceof Error ? err.message : String(err) }));
     return finish(call, errorResponse(503, "unavailable", "Moderation is not available right now."));
@@ -184,7 +226,7 @@ async function listPending(call, params) {
 
   const rows = results.slice(0, limit);
   const live = await liveRowsByDate(call.db, board, rows.map((row) => row.event_date));
-  const items = rows.map((row) => toPendingEvent(row, duplicatesFor(row, live.get(row.event_date) ?? [])));
+  const items = rows.map((row) => toPendingEvent(row, duplicatesFor(row, live.get(row.event_date) ?? [], call.duplicateOptions)));
   const last = rows[rows.length - 1];
   const nextCursor = results.length > limit ? encodeCursor([last.created_at, last.id]) : null;
   return finish(call, jsonResponse(200, { items, nextCursor }));
@@ -226,7 +268,7 @@ async function mutate(call, request) {
 
   let body;
   try {
-    body = JSON.parse(raw);
+    body = call.bodyDefaults(JSON.parse(raw));
   } catch {
     return finish(call, errorResponse(400, "invalid_body", "The body must be JSON."));
   }
@@ -270,7 +312,7 @@ async function decide(call, body, id, attempt) {
 
   // 5. Scope, decision pairing, kill switch.
   const isBot = call.actor === BOT_ACTOR;
-  if (!SCOPES[call.actor].has(action)) return finish(call, errorResponse(403, "forbidden", "This token cannot do that."));
+  if (!scopesFor(call.actor).has(action)) return finish(call, errorResponse(403, "forbidden", "This token cannot do that."));
   if (action === "publish") {
     const expected = isBot ? "auto_post" : "approve";
     if (body.decision !== expected) {
@@ -319,7 +361,7 @@ async function decide(call, body, id, attempt) {
   // 10. Exact duplicates among other live rows (publish only).
   if (action === "publish") {
     const live = await liveRowsByDate(call.db, row.board, [row.event_date]);
-    const duplicates = exactDuplicatesFor(row, live.get(row.event_date) ?? []);
+    const duplicates = exactDuplicatesFor(row, live.get(row.event_date) ?? [], call.duplicateOptions);
     if (duplicates.length) {
       return finish(call, errorResponse(409, "duplicate", "Another live event has this name or registration URL on this date.", {}, { detail: { duplicates } }));
     }
@@ -383,7 +425,7 @@ async function commit(call, row, body) {
 
   // duplicates[] is over other rows, so it can be computed before the write.
   const live = await liveRowsByDate(call.db, row.board, [row.event_date]);
-  const response = jsonResponse(200, { event: toPendingEvent(after, duplicatesFor(after, live.get(row.event_date) ?? [])) });
+  const response = jsonResponse(200, { event: toPendingEvent(after, duplicatesFor(after, live.get(row.event_date) ?? [], call.duplicateOptions)) });
   const text = await response.clone().text();
 
   const results = await call.db.batch([

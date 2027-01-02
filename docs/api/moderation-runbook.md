@@ -77,7 +77,7 @@ curl -s -X POST "$BASE/api/moderation/$ID/reject" \
   -d '{"actor":{"version":"po-curl"},"expectedRevision":1,"reasonCodes":["off_topic"],"publicSummary":"Not an event for this board."}'
 ```
 
-- `reasonCodes` takes one or more of `spam`, `off_topic`, `profanity`, `inappropriate`.
+- `reasonCodes` takes one or more of `spam`, `off_topic`, `profanity`, `inappropriate`, `duplicate`, `other`. With `other`, say why in `publicSummary`.
 - `publicSummary` is 1 to 280 characters and is kept in the moderation log.
 - A rejected event does not block the same event being submitted again.
 

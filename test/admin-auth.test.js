@@ -347,7 +347,7 @@ describe("handleAdmin", () => {
     const logs = t.mock.method(console, "log", () => {});
     const res = await handleAdmin(request("/api/admin/whoami", await sign(key1)), env(), opts(certsServer(key1)));
     assert.equal(res.status, 200);
-    assert.deepEqual(await res.json(), { email: "owner@example.com" });
+    assert.deepEqual(await res.json(), { email: "owner@example.com", rejectReasonCodes: ["spam", "off_topic", "profanity", "inappropriate", "duplicate", "other"] });
     assertPrivate(res);
     const line = JSON.parse(logs.mock.calls.at(-1).arguments[0]);
     assert.equal(line.actor, "admin:owner@example.com");

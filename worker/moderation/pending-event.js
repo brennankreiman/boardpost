@@ -61,8 +61,17 @@ export async function liveRowsByDate(db, board, dates) {
 /**
  * Exact (name, url) and near matches for `row` among `live` rows of the same board and date.
  * Never includes the row itself. One entry per other row; an exact match wins over near.
+ * Entries are `{id, status, match}`. With `named` (the admin pages), each also carries the
+ * other row's `name` and `eventDate`; the Bearer API keeps the short shape.
  */
-export function duplicatesFor(row, live) {
+export function duplicatesFor(row, live, { named = false } = {}) {
+  const found = matchesFor(row, live);
+  if (!named) return found;
+  const byId = new Map(live.map((other) => [other.id, other]));
+  return found.map((entry) => ({ ...entry, name: byId.get(entry.id).name, eventDate: byId.get(entry.id).event_date }));
+}
+
+function matchesFor(row, live) {
   const others = live.filter((other) => other.id !== row.id && other.event_date === row.event_date);
   // Keys are recomputed with public/lib, not read from name_key/url_key: the unique indexes
   // already stop two live rows sharing a stored key, so this catches rows whose stored keys
@@ -89,8 +98,8 @@ export function duplicatesFor(row, live) {
 }
 
 /** Exact duplicates only (the publish-time 409). */
-export function exactDuplicatesFor(row, live) {
-  return duplicatesFor(row, live).filter((match) => match.match !== "near");
+export function exactDuplicatesFor(row, live, options) {
+  return duplicatesFor(row, live, options).filter((match) => match.match !== "near");
 }
 
 /** PendingEvent: the public event shape plus moderation fields. */

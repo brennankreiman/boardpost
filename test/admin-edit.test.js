@@ -206,7 +206,7 @@ describe("edit: POST /api/admin/events/:id/edit", { skip }, () => {
     assert.equal(res.status, 409);
     const { error } = await res.json();
     assert.equal(error.code, "duplicate");
-    assert.deepEqual(error.detail.duplicates, [{ id: "evt-other", status: "published", match: "name" }]);
+    assert.deepEqual(error.detail.duplicates, [{ id: "evt-other", status: "published", match: "name", name: "Harvest Crit", eventDate: "2027-05-08" }]);
     // Same name on another date is fine.
     assert.equal((await edit(db, "evt-edit1", { expectedRevision: 1, fields: { name: "Harvest Crit" } })).status, 200);
   });
@@ -431,5 +431,109 @@ describe("GET /api/admin/history", { skip }, () => {
     for (const query of ["?limit=0", "?limit=201", "?limit=x", "?include=some", "?eventId=nope", "?cursor=bad"]) {
       assert.equal((await history(db, query)).status, 400, query);
     }
+  });
+});
+
+describe("edit: races and Idempotency-Key scope", { skip }, () => {
+  const keys = (db) => db.sqlite.prepare("SELECT * FROM idempotency_keys ORDER BY rowid").all().map((r) => ({ ...r }));
+  const editAs = (db, actor, id, body, opts = {}) =>
+    handleEdit(editRequest(id, body, opts), { DB: db }, { actor, id, path: `/api/admin/events/${id}/edit`, now: () => NOW });
+
+  it("a reject between read and write: 409 not_editable, the row unchanged, no 200 stored or logged", async () => {
+    const { db } = await setup();
+    // Reject doesn't bump the revision, so only the UPDATE's status guard sees it; the retry then
+    // reads the rejected row and answers 409.
+    const racing = Object.create(db);
+    let raced = false;
+    racing.batch = async (statements) => {
+      if (!raced) {
+        raced = true;
+        db.sqlite.exec("UPDATE events SET status = 'rejected' WHERE id = 'evt-edit1'");
+      }
+      return db.batch(statements);
+    };
+    const res = await handleEdit(editRequest("evt-edit1", { expectedRevision: 1, fields: { cost: "$9" } }, { key: "race" }), { DB: racing }, {
+      actor: ACTOR, id: "evt-edit1", path: "/api/admin/events/evt-edit1/edit", now: () => NOW,
+    });
+    assert.equal(res.status, 409);
+    assert.equal((await res.json()).error.code, "not_editable");
+    const stored = row(db, "evt-edit1");
+    assert.deepEqual([stored.status, stored.cost_text, stored.revision], ["rejected", "$50", 1]);
+    assert.deepEqual(keys(db).map((k) => [k.key, k.response_status]), [["race", 409]], "the lost write's 200 is never stored");
+    assert.deepEqual(edits(db).map((e) => e.result_status), [409]);
+  });
+
+  it("the same key and body on another event is 422 idempotency_key_reused (the path is in the hash)", async () => {
+    const { db } = await setup();
+    await insertEvent(db, { id: "evt-edit2", name: "Fall Gravel", status: "pending", source: "submission", event_date: "2027-05-02", registration_deadline: "2027-04-20" });
+    const body = { expectedRevision: 1, fields: { cost: "$9" } };
+    assert.equal((await edit(db, "evt-edit1", body, { key: "shared" })).status, 200);
+    const other = await edit(db, "evt-edit2", body, { key: "shared" });
+    assert.equal(other.status, 422);
+    assert.equal((await other.json()).error.code, "idempotency_key_reused");
+    assert.equal(row(db, "evt-edit2").cost_text, "$50");
+  });
+
+  it("keys are per actor: another admin's same key is a new call, not a replay", async () => {
+    const { db } = await setup();
+    assert.equal((await edit(db, "evt-edit1", { expectedRevision: 1, fields: { cost: "$9" } }, { key: "mine" })).status, 200);
+    const theirs = await editAs(db, "admin:second@example.com", "evt-edit1", { expectedRevision: 2, fields: { cost: "$10" } }, { key: "mine" });
+    assert.equal(theirs.status, 200);
+    assert.equal(theirs.headers.get("Idempotent-Replayed"), null);
+    assert.deepEqual([row(db, "evt-edit1").cost_text, row(db, "evt-edit1").revision], ["$10", 3]);
+  });
+
+  it("an Idempotency-Key over 200 characters is 400; 200 is fine", async () => {
+    const { db } = await setup();
+    const long = await edit(db, "evt-edit1", { expectedRevision: 1, fields: { cost: "$9" } }, { key: "k".repeat(201) });
+    assert.equal(long.status, 400);
+    assert.equal(row(db, "evt-edit1").cost_text, "$50");
+    assert.equal((await edit(db, "evt-edit1", { expectedRevision: 1, fields: { cost: "$9" } }, { key: "k".repeat(200) })).status, 200);
+  });
+
+  it("isJsonRequest takes application/json only, not other json-ish types", () => {
+    for (const type of ["text/json", "application/json-patch+json", "application/x-json", "text/plain; a=application/json"]) {
+      assert.equal(isJsonRequest(new Request(HOST, { method: "POST", headers: { "Content-Type": type } })), false, type);
+    }
+  });
+});
+
+describe("history: what the default view leaves out", { skip }, () => {
+  const history = async (db, query = "") => (await handleHistory(new Request(`${HOST}/api/admin/history${query}`), { DB: db })).json();
+  const moderate = (db, path, body, key, env = {}) =>
+    handleModeration(
+      new Request(`${HOST}${path}`, {
+        method: "POST",
+        headers: { Authorization: "Bearer admin", "Content-Type": "application/json", "Idempotency-Key": key },
+        body: JSON.stringify(body),
+      }),
+      { DB: db, MODERATION_ADMIN_TOKEN: "admin", MODERATION_TOKEN: "bot", BOT_PUBLISH_ENABLED: "false", ...env }
+    );
+  const actor = { version: "test@1" };
+
+  it("a refused moderation call is hidden by default and shown with include=all", async () => {
+    const { db } = await setup();
+    const refused = await moderate(db, "/api/moderation/evt-edit1/reject", { actor, expectedRevision: 1, reasonCodes: ["spam"] }, "bad");
+    assert.equal(refused.status, 400);
+    assert.deepEqual((await history(db)).items, []);
+    assert.deepEqual((await history(db, "?include=all")).items.map((i) => [i.action, i.status]), [["reject", 400]]);
+  });
+
+  it("eventId filters edits too", async () => {
+    const { db } = await setup();
+    await insertEvent(db, { id: "evt-edit2", name: "Fall Gravel", status: "pending", source: "submission", event_date: "2027-05-02", registration_deadline: "2027-04-20" });
+    await edit(db, "evt-edit1", { expectedRevision: 1, fields: { cost: "$9" } });
+    await edit(db, "evt-edit2", { expectedRevision: 1, fields: { cost: "$8" } });
+    assert.deepEqual((await history(db, "?eventId=evt-edit2")).items.map((i) => [i.action, i.eventId]), [["edit", "evt-edit2"]]);
+    assert.deepEqual((await history(db, "?eventId=evt-edit1")).items.map((i) => [i.action, i.eventId]), [["edit", "evt-edit1"]]);
+  });
+
+  it("a success after a 429 with the same key is listed (only earlier 2xx rows hide a replay)", async () => {
+    const { db } = await setup();
+    const body = { actor, expectedRevision: 1, reasonCodes: ["spam"], publicSummary: "Spam." };
+    const limited = await moderate(db, "/api/moderation/evt-edit1/reject", body, "retry", { MODERATION_RATE_LIMITER: { limit: async () => ({ success: false }) } });
+    assert.equal(limited.status, 429);
+    assert.equal((await moderate(db, "/api/moderation/evt-edit1/reject", body, "retry")).status, 200);
+    assert.deepEqual((await history(db)).items.map((i) => [i.action, i.status]), [["reject", 200]]);
   });
 });

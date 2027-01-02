@@ -492,6 +492,147 @@ paths:
         "429": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
 
+  /api/admin/pending:
+    get:
+      tags: [admin]
+      summary: The moderation queue for a signed-in admin
+      description: >-
+        `GET /api/moderation/pending` for actor `admin:<email>` (admin scopes), behind the Access gate.
+        It takes the same query, gives the same response and logs the same way (`list_pending` in
+        `moderation_log`).
+      security: [{ cloudflareAccess: [] }]
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: flagged, in: query, schema: { type: string, enum: ["0", "1"] } }
+        - { name: editedSinceFlag, in: query, schema: { type: string, enum: ["1"] } }
+      responses:
+        "200":
+          description: One page, oldest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/PendingEvent" } }
+                  nextCursor: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /api/admin/events/{id}/{action}:
+    post:
+      tags: [admin]
+      summary: Publish, reject or unpublish as a signed-in admin
+      description: >-
+        The moderation API's `/api/moderation/{id}/{action}` for actor `admin:<email>`, with the admin
+        token's scopes (no flag), behind the Access gate. The request must be same-origin and send
+        `Content-Type: application/json` (415 otherwise). It runs the same checks in the same order,
+        gives the same responses and writes the same `moderation_log` rows. Two differences: `actor`
+        is filled in by the server (`{ version: "admin-web" }`; a sent one is ignored), and publish's
+        `decision` defaults to `approve` (`auto_post` is 403). Idempotency keys are per actor, so
+        they never collide with the Bearer token's. Bodies:
+        publish `{ expectedRevision }`;
+        reject `{ expectedRevision, reasonCodes, publicSummary }`;
+        unpublish `{ expectedRevision, publicSummary }`.
+      security: [{ cloudflareAccess: [] }]
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+        - { name: action, in: path, required: true, schema: { type: string, enum: [publish, reject, unpublish] } }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedRevision]
+              properties:
+                expectedRevision: { type: integer, minimum: 1 }
+                decision: { type: string, enum: [approve], description: Publish only; the default. }
+                reasonCodes: { type: array, items: { type: string }, description: "Reject only; see `rejectReasonCodes` in whoami." }
+                publicSummary: { type: string, minLength: 1, maxLength: 280, description: Reject and unpublish (required there). }
+      responses:
+        "200": { $ref: "#/components/responses/MutationOk" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "412": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "428": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /api/admin/events:
+    get:
+      tags: [admin]
+      summary: Events by date, for the Published tab (admin area)
+      description: >-
+        A page of events in one status, sorted by eventDate, then name, then id. Each item carries
+        `revision` (send it as `expectedRevision` to edit, unpublish and the rest) and the fields edit
+        takes. duplicates[] entries carry the other event's name and eventDate. Read-only and not
+        written to the audit log.
+      security: [{ cloudflareAccess: [] }]
+      parameters:
+        - { name: status, in: query, schema: { type: string, enum: [published, pending, rejected, cancelled], default: published } }
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 100 }
+          description: >-
+            Matches anywhere in the name or location (ASCII letters case-insensitively), or the exact
+            id. Blank means no filter.
+        - { name: from, in: query, schema: { type: string, format: date }, description: "Events still running on or after this day (multi-day events count until endDate)." }
+        - { name: to, in: query, schema: { type: string, format: date }, description: Events that start on or before this day. }
+        - { name: board, in: query, schema: { type: string, enum: [events], default: events } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string }, description: nextCursor from the previous page. }
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/PendingEvent" } }
+                  nextCursor: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
+  /api/admin/events/{id}:
+    get:
+      tags: [admin]
+      summary: One event in any status, with its revision (admin area)
+      security: [{ cloudflareAccess: [] }]
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: string } }
+      responses:
+        "200":
+          description: The event.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [event]
+                properties:
+                  event: { $ref: "#/components/schemas/PendingEvent" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
   /api/admin/history:
     get:
       tags: [admin]
@@ -565,9 +706,13 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [email]
+                required: [email, rejectReasonCodes]
                 properties:
                   email: { type: string, description: "Lowercased Access email; the actor is `admin:<email>`." }
+                  rejectReasonCodes:
+                    type: array
+                    items: { type: string }
+                    description: The reasonCodes to offer in the page's picker. Reject also accepts the deprecated `not_cycling` alias, which is left out here.
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "405": { $ref: "#/components/responses/Error" }
@@ -765,6 +910,8 @@ components:
           type: string
           enum: [name, url, near]
           description: "`near` is a hint only, never a 409 (D-4). Rules in docs/api/phase-1-contract.md."
+        name: { type: string, description: "The other event's name. `/api/admin/*` responses only." }
+        eventDate: { type: string, format: date, description: "The other event's date. `/api/admin/*` responses only." }
 
     PendingEvent:
       allOf:
@@ -862,8 +1009,10 @@ components:
               uniqueItems: true
               items:
                 type: string
-                enum: [spam, off_topic, profanity, inappropriate, not_cycling]
+                enum: [spam, off_topic, profanity, inappropriate, duplicate, other, not_cycling]
                 description: |
+                  `duplicate`: the event is already on the board or in the queue. `other`: none of
+                  the rest fit; say why in `publicSummary`.
                   `off_topic` replaces the cycling-only `not_cycling` (D-7, decision D).
                   **`not_cycling` is deprecated:** accepted in v1 as an alias, stored and logged as
                   `off_topic`. New callers send `off_topic`.
