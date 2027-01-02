@@ -34,15 +34,17 @@
         <ul>
           <li><b>Your email address</b>, to send you sign-in links and to recognize you when you come back.</li>
           <li><b>A sign-in session</b>: one cookie, <code>__Host-bp_session</code>, that keeps you signed in. It's needed for signing in and isn't used for anything else. On our side we keep a scrambled copy of it, when it was made and last used, the start of your IP address and your browser's name, so you can sign out everywhere and we can spot misuse.</li>
-          <li><b>Sign-in links</b>, scrambled, until they run out 15 minutes after they're sent.</li>
+          <li><b>Sign-in links</b>: a scrambled copy of each link, the email it was sent to, and the start of the IP address that asked for it.</li>
+          <li><b>Sign-in attempt counts</b>: to stop abuse, we count sign-in requests per email address and per IP address, by the hour.</li>
           <li><b>Your organizer application</b>, when you apply: your organization's name (if it has one), website, contact email, any sanctioning details and anything else you tell us.</li>
         </ul>
         <p>Sign-in emails are sent for us by Resend. They receive your email address and the message, and nothing else. A check from Cloudflare Turnstile runs on the sign-in page to keep bots out; it doesn't use cookies to track you.</p>
 
         <h2>How long we keep it</h2>
         <ul>
-          <li>Sessions end after 30 days without use, and always after 90 days. Signing out ends them straight away.</li>
-          <li>Sign-in links run out after 15 minutes and can only be used once.</li>
+          <li>Sessions end after 30 days without use, and always after 90 days. Signing out ends them straight away. We keep the record of an ended session (with the start of your IP address and your browser's name) for 30 days, then delete it.</li>
+          <li>Sign-in links work once and run out after 15 minutes. We delete our record of a link, with the email and IP address start, a day or two after it runs out.</li>
+          <li>Sign-in attempt counts are deleted after about two days.</li>
           <li>Your account and application stay until you ask us to delete them, or until we close the account.</li>
           <li>Records of changes to events (who approved, edited or removed what, and when) are kept so the board stays trustworthy.</li>
         </ul>

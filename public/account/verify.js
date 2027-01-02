@@ -1,7 +1,7 @@
 /**
  * The confirm page the emailed link opens (/auth/verify#t=<token>). Loading it uses nothing up:
- * the token is read from the fragment, taken out of the address bar, and POSTed only when the
- * person presses Sign in.
+ * the token is read from the fragment (on load, and again if a link is pasted into this tab), taken
+ * out of the address bar, and POSTed only when the person presses Sign in.
  */
 
 import { authApi } from "./auth-api.js";
@@ -15,9 +15,33 @@ const button = $("verify-submit");
 const newLink = $("verify-new");
 const fine = $("verify-fine");
 
-const token = tokenFromHash(window.location.hash);
-// Keep the token out of the address bar, history and anything copied from the page.
-if (window.location.hash) window.history.replaceState(null, "", window.location.pathname + window.location.search);
+const initial = { title: title.textContent, text: text.textContent, button: button.textContent };
+let token = null;
+
+// Read the token from the fragment and keep it out of the address bar, history and anything
+// copied from the page. Runs on load and again if a link is pasted into this open tab (a
+// same-page fragment change doesn't reload it).
+function takeToken() {
+  const fromHash = tokenFromHash(window.location.hash);
+  if (window.location.hash) window.history.replaceState(null, "", window.location.pathname + window.location.search);
+  if (fromHash) {
+    token = fromHash;
+    if (!button.hasAttribute("aria-busy")) showReady();
+  } else if (!token) {
+    showFailure({ title: "This link isn't complete", text: "Open the link straight from the email, or request a new one.", retry: false, newLink: true });
+  }
+}
+
+function showReady() {
+  title.textContent = initial.title;
+  text.textContent = initial.text;
+  button.textContent = initial.button;
+  button.hidden = false;
+  button.disabled = false;
+  newLink.hidden = true;
+  fine.hidden = false;
+  setBanner("");
+}
 
 function showFailure({ title: heading, text: body, retry, newLink: offerNew }) {
   title.textContent = heading;
@@ -34,10 +58,6 @@ function showFailure({ title: heading, text: body, retry, newLink: offerNew }) {
 function setBanner(value) {
   banner.textContent = value;
   banner.hidden = !value;
-}
-
-if (!token) {
-  showFailure({ title: "This link isn't complete", text: "Open the link straight from the email, or request a new one.", retry: false, newLink: true });
 }
 
 button.addEventListener("click", async () => {
@@ -64,3 +84,6 @@ button.addEventListener("click", async () => {
   }
   showFailure(verifyFailure(result));
 });
+
+takeToken();
+window.addEventListener("hashchange", takeToken);
