@@ -159,7 +159,7 @@ describe("migration 0004: events.end_date", { skip }, () => {
 
   it("CHECK refuses a bad shape, an end before the start, and a 15th day", async () => {
     const db = createD1({ schemaOnly: true });
-    for (const end_date of ["2027/05/03", "20270503", "2027-05-3", "2027-04-30", "2027-05-15", "2027-05-99", "2027-13-01"]) {
+    for (const end_date of ["2027/05/03", "20270503", "2027-05-3", "2027-04-30", "2027-05-15", "2027-05-99", "2027-13-01", "2027-05-03 12:00", "2027-05-03T12:00"]) {
       await assert.rejects(tryInsert(db, { name: `X ${end_date}`, end_date }), /CHECK constraint failed/, end_date);
     }
   });

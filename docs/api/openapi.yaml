@@ -420,6 +420,126 @@ paths:
         "428": { $ref: "#/components/responses/Error" }
         "429": { $ref: "#/components/responses/RateLimited" }
 
+  /api/admin/events/{id}/edit:
+    post:
+      tags: [admin]
+      summary: Edit a pending or published event's fields (admin area)
+      description: >-
+        Signed in with Cloudflare Access (see `/api/admin/whoami`), same-origin, and
+        `Content-Type: application/json` (415 `unsupported_media_type` otherwise, so a cross-site form
+        can't post). The actor is `admin:<email>`. `fields` is a partial patch by public field name:
+        null or "" clears an optional field. The edited event is re-validated with `submissionIssues`
+        (the `endDate` rules included), plus register-by on or before the event date when either date
+        changes. The past-date rule is for new submissions only. Checks in order: 413 `too_large`
+        (16 KiB), 400 `idempotency_key_missing`, 400 `invalid_body`, 428 `revision_required`,
+        idempotency replay or 422 `idempotency_key_reused`, 404 `not_found`, 429 `rate_limited`, 409
+        `not_editable` (rejected or cancelled), 412 `revision_mismatch`, 422 `invalid_submission`, 409
+        `duplicate`. Success bumps `revision` and `updatedAt` and recomputes the duplicate keys. A patch
+        that changes nothing answers 200 with `changed: []` and keeps the revision. Every call,
+        refused ones included, is logged in `moderation_edits` with the changed fields.
+      security: [{ cloudflareAccess: [] }]
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [expectedRevision, fields]
+              properties:
+                expectedRevision: { type: integer, minimum: 1 }
+                fields:
+                  type: object
+                  additionalProperties: false
+                  description: Any of these; each a string, or null to clear.
+                  properties:
+                    name: { type: [string, "null"] }
+                    eventDate: { type: [string, "null"] }
+                    endDate: { type: [string, "null"] }
+                    registrationDeadline: { type: [string, "null"] }
+                    cost: { type: [string, "null"] }
+                    category: { type: [string, "null"] }
+                    location: { type: [string, "null"] }
+                    registrationUrl: { type: [string, "null"] }
+                    moreInfoUrl: { type: [string, "null"] }
+                    description: { type: [string, "null"] }
+                reason: { type: string, maxLength: 280, description: Optional note, shown in history. }
+      responses:
+        "200":
+          description: Edited, or nothing to change.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [event, changed]
+                properties:
+                  event: { $ref: "#/components/schemas/PendingEvent" }
+                  changed: { type: array, items: { type: string }, description: Public names of the fields that changed. }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "412": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "428": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
+  /api/admin/history:
+    get:
+      tags: [admin]
+      summary: Recent moderation actions, newest first (admin area)
+      description: >-
+        Reads `moderation_log` and `moderation_edits`. By default it lists only changes that happened,
+        each once: 2xx publish, reject, flag, unpublish and restores, and edits that changed something.
+        Replays, list calls and refusals are left out. `include=all` adds them.
+      security: [{ cloudflareAccess: [] }]
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string }, description: nextCursor from the previous page. }
+        - { name: eventId, in: query, schema: { type: string } }
+        - { name: include, in: query, schema: { type: string, enum: [all] } }
+      responses:
+        "200":
+          description: One page.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  nextCursor: { type: [string, "null"] }
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        id: { type: string, example: "edit:12", description: "<log>:<row id>, log being log or edit." }
+                        at: { type: string, format: date-time }
+                        actor: { type: string, example: admin:owner }
+                        action: { type: string, enum: [list_pending, publish, reject, flag, unpublish, edit] }
+                        eventId: { type: [string, "null"] }
+                        eventName: { type: [string, "null"], description: The event's current name. }
+                        decision: { type: [string, "null"] }
+                        reasonCodes: { type: [array, "null"], items: { type: string } }
+                        summary: { type: [string, "null"], description: Reject or unpublish summary, or the edit reason. }
+                        changes: { type: [object, "null"], description: "An edit's { field: { from, to } }." }
+                        revision: { type: [integer, "null"] }
+                        status: { type: integer, description: HTTP status the call returned. }
+                        errorCode: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
   /api/admin/whoami:
     get:
       tags: [admin]

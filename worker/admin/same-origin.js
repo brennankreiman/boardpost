@@ -11,6 +11,16 @@
 
 export const SAFE_METHODS = new Set(["GET", "HEAD"]);
 
+/**
+ * True when the request declares a JSON body (Content-Type: application/json, parameters such as
+ * charset allowed). A cross-site HTML form can only send form encodings or text/plain, so together
+ * with the same-origin check this closes CSRF for every state-changing admin route.
+ */
+export function isJsonRequest(request) {
+  const type = (request.headers.get("Content-Type") || "").split(";", 1)[0].trim().toLowerCase();
+  return type === "application/json";
+}
+
 /** True when the request may change state: a safe method, or same-origin by the rules above. */
 export function isSameOriginRequest(request) {
   if (SAFE_METHODS.has(request.method)) return true;
