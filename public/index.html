@@ -43,6 +43,7 @@
         <button type="button" class="btn btn-primary" id="open-form">Submit an event</button>
       </div>
     </header>
+    <div class="account-note" id="account-note" role="status" hidden></div>
 
     <main>
       <section class="filters" aria-label="Filter events">
@@ -211,6 +212,10 @@
       </div>
     </dialog>
 
+    <footer class="site-footer-min">
+      <p id="organizer-footer">Organizers: <a href="/signin">Sign in</a> · <a href="/signin">Apply</a> · <a href="/privacy">Privacy notice</a></p>
+    </footer>
     <script type="module" src="app.js"></script>
+    <script type="module" src="/account/account-menu.js"></script>
   </body>
 </html>

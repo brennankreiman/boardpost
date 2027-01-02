@@ -58,7 +58,7 @@ describe("security headers", () => {
   });
 
   it("the pages need nothing the CSP blocks: no inline scripts, handlers, style attributes or other origins", () => {
-    for (const file of ["index.html", "404.html"]) {
+    for (const file of ["index.html", "404.html", "signin.html", "auth/verify.html", "privacy.html"]) {
       const html = readFileSync(path.join(publicDir, file), "utf8");
       for (const tag of html.match(/<script\b[^>]*>/g) ?? []) assert.match(tag, /\bsrc=/, `${file}: inline <script>`);
       assert.doesNotMatch(html, /\son[a-z]+\s*=/i, `${file}: inline event handler`);
@@ -68,7 +68,9 @@ describe("security headers", () => {
         if (!/^(?:src|href)="https:\/\/boardpost\.app\//.test(url)) assert.fail(`${file}: loads ${url}`);
       }
     }
-    for (const file of readdirSync(publicDir).filter((name) => name.endsWith(".js"))) {
+    const scripts = readdirSync(publicDir, { recursive: true }).filter((name) => name.endsWith(".js"));
+    assert.ok(scripts.includes(path.join("account", "signin.js")));
+    for (const file of scripts) {
       const js = readFileSync(path.join(publicDir, file), "utf8");
       assert.doesNotMatch(js, /\bstyle\s*=\s*\\?["']/, `${file}: style attribute in generated HTML`);
       assert.doesNotMatch(js, /\beval\(|new Function\(/, `${file}: eval`);
@@ -88,6 +90,25 @@ describe("security headers", () => {
       assert.deepEqual(values, site.get(name), name);
     }
     assert.doesNotMatch(CONTENT_SECURITY_POLICY, /googleapis|gstatic/);
+  });
+
+  it("only the sign-in page may run Turnstile: its script and iframe from challenges.cloudflare.com", () => {
+    const signin = rules.find((rule) => rule.pattern === "/signin*");
+    assert.deepEqual(signin.detached, ["Content-Security-Policy"]);
+    const csp = directives(signin.headers.get("Content-Security-Policy"));
+    assert.deepEqual(csp.get("script-src"), [...directives(CONTENT_SECURITY_POLICY).get("script-src"), "https://challenges.cloudflare.com"]);
+    assert.deepEqual(csp.get("frame-src"), ["https://challenges.cloudflare.com"]);
+    // Otherwise identical to the site CSP.
+    const site = directives(CONTENT_SECURITY_POLICY);
+    for (const [name, values] of csp) {
+      if (name === "script-src" || name === "frame-src") continue;
+      assert.deepEqual(values, site.get(name), name);
+    }
+    assert.equal(csp.size, site.size + 1);
+    assert.doesNotMatch(CONTENT_SECURITY_POLICY, /challenges\.cloudflare/);
+    for (const rule of rules) {
+      if (rule.pattern !== "/signin*") assert.doesNotMatch(rule.headers.get("Content-Security-Policy") ?? "", /challenges\.cloudflare/, rule.pattern);
+    }
   });
 
   it("the Worker adds the set to everything it returns: API, assets forwarded for a miss, and errors", async () => {
@@ -150,6 +171,7 @@ describe("long caching for versioned files", () => {
   // it points to it. Pin the hash of each file here when it is added.
   const PINNED = {
     "img/apple-touch-icon.v1.png": "aaa83dfe8bcf5521c0660548083a5e5ea5088baa289de567c0aee0c6b93e50fa",
+    "img/wordmark-email.v1.png": "d8d0d42a302764d238cb8778393ec95ba503e133ccf40676fcbd66aca46fe9f2",
     "img/share.v1.png": "2233ceaf63a524d67056afc7be308e479d2fc2fbc923e67471c009568bda17a0",
     "fonts/inter-latin-ext.v1.woff2": "67278d9f80ca49fbd23c1be15a0e541eb8fd4480ef4b48a4594ee48cf181039b",
     "fonts/inter-latin.v1.woff2": "b7d69bafd0704aab5f420a560e89d7d1d9794670d298c0f9c643313cc15fbe38",

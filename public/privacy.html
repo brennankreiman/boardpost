@@ -1,0 +1,61 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Privacy notice · boardpost</title>
+    <meta name="description" content="What boardpost stores, why, and how to have it deleted." />
+    <!-- Draft for the product owner's approval (D39). Plain static page, no scripts. -->
+    <link rel="preload" href="/fonts/inter-latin.v1.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/fonts/fonts.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/account/account.css" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body class="auth-page">
+    <header class="auth-header">
+      <a class="auth-brand" href="/">boardpost</a>
+    </header>
+    <main id="main" class="prose-main">
+      <article class="prose">
+        <h1>Privacy notice</h1>
+        <p class="prose-meta">Last updated January 1, 2027</p>
+        <p>boardpost is a public board of upcoming events. This page says what we store, why, and how to have it removed. We don't sell data, show ads or track you across other sites.</p>
+
+        <h2>Browsing the board</h2>
+        <p>You can read the board without an account. We don't set cookies for visitors. Like any website, our hosting provider (Cloudflare) handles the network requests your browser makes, including your IP address, to deliver the pages and protect the site from abuse. We may use Cloudflare Web Analytics, which counts page views without cookies and without identifying you.</p>
+
+        <h2>Submitting an event</h2>
+        <p>When you submit an event, we store what you typed (the event's name, dates, cost, links, place and description) so we can review it and, if it's approved, show it publicly on the board. The form doesn't ask for your name or email.</p>
+
+        <h2>Organizer accounts</h2>
+        <p>If you sign in as an organizer, we store:</p>
+        <ul>
+          <li><b>Your email address</b>, to send you sign-in links and to recognize you when you come back.</li>
+          <li><b>A sign-in session</b>: one cookie, <code>__Host-bp_session</code>, that keeps you signed in. It's needed for signing in and isn't used for anything else. On our side we keep a scrambled copy of it, when it was made and last used, the start of your IP address and your browser's name, so you can sign out everywhere and we can spot misuse.</li>
+          <li><b>Sign-in links</b>, scrambled, until they run out 15 minutes after they're sent.</li>
+          <li><b>Your organizer application</b>, when you apply: your organization's name (if it has one), website, contact email, any sanctioning details and anything else you tell us.</li>
+        </ul>
+        <p>Sign-in emails are sent for us by Resend. They receive your email address and the message, and nothing else. A check from Cloudflare Turnstile runs on the sign-in page to keep bots out; it doesn't use cookies to track you.</p>
+
+        <h2>How long we keep it</h2>
+        <ul>
+          <li>Sessions end after 30 days without use, and always after 90 days. Signing out ends them straight away.</li>
+          <li>Sign-in links run out after 15 minutes and can only be used once.</li>
+          <li>Your account and application stay until you ask us to delete them, or until we close the account.</li>
+          <li>Records of changes to events (who approved, edited or removed what, and when) are kept so the board stays trustworthy.</li>
+        </ul>
+
+        <h2>Deleting your data</h2>
+        <p>Email <a href="mailto:hello@boardpost.app">hello@boardpost.app</a> from the address you sign in with, and we'll delete your account, sessions and application. Events that were published stay on the board unless you ask us to remove them too.</p>
+
+        <h2>Questions</h2>
+        <p>Write to <a href="mailto:hello@boardpost.app">hello@boardpost.app</a>. If we change this notice, we'll update the date at the top.</p>
+      </article>
+    </main>
+    <footer class="auth-footer">
+      <p><a href="/">Back to the board</a></p>
+    </footer>
+  </body>
+</html>

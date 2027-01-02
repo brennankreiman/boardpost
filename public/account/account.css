@@ -1,0 +1,233 @@
+/* Organizer sign-in pages (/signin, /auth/verify) and the privacy notice. Tokens and .btn/.field
+   come from /styles.css; this adds the centred card layout from the approved mockup. */
+
+/* .btn and other flex boxes set display, which would beat the hidden attribute. */
+.auth-page [hidden] {
+  display: none !important;
+}
+
+.auth-page {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.auth-header {
+  padding: 1.75rem clamp(1.25rem, 4vw, 3.5rem) 0;
+}
+
+.auth-brand {
+  font: var(--weight-black) 2rem/1 var(--font-display);
+  letter-spacing: -0.04em;
+  color: var(--color-text);
+  text-decoration: none;
+}
+
+.auth-brand:focus-visible,
+.auth-link:focus-visible,
+.auth-footer a:focus-visible,
+.prose a:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+
+.auth-main {
+  flex: 1;
+  padding: 2rem clamp(1.25rem, 4vw, 3.5rem) 3rem;
+}
+
+.auth-card {
+  max-width: 27.5rem;
+  margin: 0 auto;
+  padding: clamp(1.25rem, 5vw, 2rem);
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+}
+
+.auth-card h1 {
+  margin: 0 0 0.5rem;
+  font: 600 clamp(1.8rem, 5vw, 2.3rem)/1.1 var(--font-serif);
+  letter-spacing: var(--tracking-title);
+}
+
+.auth-card h1:focus {
+  outline: none;
+}
+
+.auth-lede {
+  margin: 0 0 1.25rem;
+  color: var(--color-text-muted);
+  overflow-wrap: anywhere;
+}
+
+.auth-lede b {
+  color: var(--color-text);
+}
+
+.auth-card .field-cell {
+  margin-bottom: 1rem;
+}
+
+.auth-check {
+  min-height: 65px;
+  margin-bottom: 1rem;
+}
+
+.auth-submit {
+  width: 100%;
+  background: var(--color-brand);
+  color: var(--color-on-brand);
+}
+
+.auth-submit:hover:not(:disabled) {
+  background: var(--color-brand-hover);
+}
+
+.auth-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.auth-row .btn:not(.auth-submit) {
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  border: 1px solid var(--color-border-strong);
+}
+
+.auth-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: var(--control-height);
+  padding: 0 0.4rem;
+  border: 0;
+  background: none;
+  color: var(--color-text);
+  font: var(--weight-semibold) var(--text-md) var(--font-body);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+
+.auth-fine {
+  margin: 1rem 0 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.auth-fine:empty {
+  display: none;
+}
+
+.auth-banner {
+  margin-bottom: 1rem;
+  padding: 0.75rem 0.9rem;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(163, 58, 42, 0.35);
+  background: #f7e4df;
+  color: #5a1d14;
+  font-size: var(--text-sm);
+}
+
+.auth-icon {
+  display: grid;
+  place-items: center;
+  width: 3.5rem;
+  height: 3.5rem;
+  margin-bottom: 1rem;
+  border-radius: var(--radius-md);
+  background: var(--color-accent);
+  color: var(--color-on-accent);
+}
+
+.auth-icon svg {
+  width: 1.9rem;
+  height: 1.9rem;
+}
+
+.auth-steps {
+  margin: 0 0 1.25rem;
+  padding-left: 1.25rem;
+  color: var(--color-text-muted);
+}
+
+.auth-steps li {
+  margin: 0.25rem 0;
+}
+
+.auth-steps b {
+  color: var(--color-text);
+}
+
+.auth-footer {
+  padding: 0.5rem clamp(1.25rem, 4vw, 3.5rem) 2rem;
+  text-align: center;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.auth-footer p {
+  margin: 0.25rem 0;
+}
+
+.auth-footer a {
+  color: inherit;
+}
+
+/* Cloudflare's widget is a fixed 300px; on the narrowest phones the margins give way so it fits. */
+@media (max-width: 400px) {
+  .auth-page:has(.auth-main) .auth-header,
+  .auth-main {
+    padding-left: 0.75rem;
+    padding-right: 0.75rem;
+  }
+
+  .auth-card {
+    padding-left: 0.9rem;
+    padding-right: 0.9rem;
+  }
+}
+
+/* Privacy notice */
+.prose-main {
+  flex: 1;
+  padding: 1.5rem clamp(1.25rem, 4vw, 3.5rem) 3rem;
+}
+
+.prose {
+  max-width: var(--measure-prose);
+  margin: 0 auto;
+  font: 400 1.08rem/1.6 var(--font-serif);
+}
+
+.prose h1 {
+  margin: 0 0 0.25rem;
+  font: 600 clamp(2rem, 6vw, 2.6rem)/1.1 var(--font-serif);
+  letter-spacing: var(--tracking-title);
+}
+
+.prose h2 {
+  margin: 2rem 0 0.5rem;
+  font: var(--weight-bold) 1.05rem/1.3 var(--font-body);
+}
+
+.prose-meta {
+  margin: 0 0 1.5rem;
+  color: var(--color-text-muted);
+  font: var(--text-sm) var(--font-body);
+}
+
+.prose ul {
+  padding-left: 1.25rem;
+}
+
+.prose li {
+  margin: 0.4rem 0;
+}
+
+.prose code {
+  font-size: 0.85em;
+  overflow-wrap: anywhere;
+}
