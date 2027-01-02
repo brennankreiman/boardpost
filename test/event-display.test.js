@@ -6,6 +6,7 @@ import {
   SITE_TITLE,
   categoryKey,
   documentTitle,
+  eventDatesLabel,
   eventDatesText,
   eventShareUrl,
   groupByMonth,
@@ -220,6 +221,22 @@ describe("schedule rows", () => {
 
 describe("multi-day events", () => {
   const ev = (eventDate, endDate = null) => ({ eventDate, endDate });
+
+  it('labels a range "Dates" and one day "Event date" (an end the server would refuse counts as one day)', () => {
+    assert.equal(eventDatesLabel(ev("2027-04-18")), "Event date");
+    assert.equal(eventDatesLabel(ev("2027-04-18", "2027-04-18")), "Event date");
+    assert.equal(eventDatesLabel(ev("2027-04-17", "2027-04-18")), "Dates");
+    assert.equal(eventDatesLabel(ev("2027-04-18", "2027-04-10")), "Event date");
+    assert.equal(eventDatesLabel(ev("2027-04-01", "2027-05-30")), "Event date");
+  });
+
+  it("uses the label in the inline detail and the dialog", () => {
+    const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+    const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+    assert.match(app, /<span class="meta-label">\$\{eventDatesLabel\(event\)\}<\/span>/);
+    assert.match(app, /detailEventDateLabel\.textContent = eventDatesLabel\(event\)/);
+    assert.match(html, /id="detail-event-date-label"/);
+  });
 
   it("writes one day as before, and a range with both weekdays", () => {
     assert.equal(eventDatesText(ev("2027-04-18")), "Sun, Apr 18");
