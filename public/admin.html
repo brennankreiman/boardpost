@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="same-origin" />
+    <title>Admin · boardpost</title>
+    <!--
+      The admin queue (served at /admin behind Cloudflare Access; worker/admin/index.js checks
+      every request and answers no-store). Markup is built by public/admin/admin.js from the
+      admin API. No inline scripts or style attributes: the site CSP applies.
+    -->
+    <link rel="preload" href="/fonts/inter-latin.v1.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/fonts/fonts.css" />
+    <link rel="stylesheet" href="/admin/admin.css" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <a class="skip" href="#main">Skip to content</a>
+    <header class="adminbar">
+      <div class="in">
+        <p class="mark">boardpost<span class="badge">Admin</span></p>
+        <span class="env" id="env-tag" hidden>Staging</span>
+        <a class="viewsite" href="/">View the board</a>
+        <p class="who" id="who" hidden>
+          <span>Signed in as <b id="who-email"></b></span>
+          <a href="/cdn-cgi/access/logout">Sign out</a>
+        </p>
+      </div>
+    </header>
+    <nav class="tabs" aria-label="Admin sections" id="tabs" hidden>
+      <div class="in">
+        <a class="tab" href="#pending" data-tab="pending">Pending <span class="count" id="pending-count" hidden></span></a>
+        <a class="tab" href="#published" data-tab="published">Published</a>
+        <a class="tab" href="#history" data-tab="history">History</a>
+      </div>
+    </nav>
+    <main id="main" tabindex="-1">
+      <p class="loading" role="status">Loading…</p>
+    </main>
+    <div class="toast-region" role="status" aria-live="polite" id="toast"></div>
+    <script type="module" src="/admin/admin.js"></script>
+  </body>
+</html>
