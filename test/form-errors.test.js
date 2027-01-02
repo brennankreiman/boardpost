@@ -2,6 +2,8 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { DATE_FIELD_COPY, dateFieldErrors, responseIssues } from "../public/form-errors.js";
 import { DATE_ISSUES, submissionDateIssues } from "../public/lib/validate-submission.js";
+import { endDateIssues } from "../public/lib/end-date.js";
+import { readFileSync } from "node:fs";
 import { handleSubmission } from "../worker/submissions.js";
 import { createD1, hasSqlite } from "./fakes/d1.js";
 
@@ -37,6 +39,39 @@ describe("dateFieldErrors", () => {
   it("uses visitor copy, not the validator wording", () => {
     assert.equal(DATE_FIELD_COPY.eventDate, "The event date can't be in the past.");
     assert.equal(DATE_FIELD_COPY.registrationDeadline, "Register by must be on or before the event date.");
+  });
+});
+
+describe("the End date field", () => {
+  it("maps both end-date issues to endDate, with the issue as its message", () => {
+    const before = endDateIssues({ eventDate: "2027-04-17", endDate: "2027-04-16" });
+    const long = endDateIssues({ eventDate: "2027-04-17", endDate: "2027-05-01" });
+    assert.deepEqual(dateFieldErrors(before), { endDate: DATE_ISSUES.endBeforeEvent });
+    assert.deepEqual(dateFieldErrors(long), { endDate: DATE_ISSUES.endTooLong });
+    assert.equal(DATE_ISSUES.endBeforeEvent, "The end date must be on or after the event date.");
+    assert.equal(DATE_ISSUES.endTooLong, "An event can run for at most 14 days.");
+  });
+
+  it("is fine blank, on the event day, and 14 days long", () => {
+    for (const endDate of ["", "2027-04-17", "2027-04-30"]) {
+      assert.deepEqual(dateFieldErrors(endDateIssues({ eventDate: "2027-04-17", endDate })), {}, endDate);
+    }
+  });
+
+  it("orders the fields as the form does: event date, end date, register by", () => {
+    const issues = [DATE_ISSUES.deadlineAfterEvent, DATE_ISSUES.endTooLong, DATE_ISSUES.eventDatePast];
+    assert.deepEqual(Object.keys(dateFieldErrors(issues)), ["eventDate", "endDate", "registrationDeadline"]);
+  });
+
+  it("is an optional date input with a hint and an error slot, checked on the client and blank-stripped", () => {
+    const html = readFileSync(new URL("../public/index.html", import.meta.url), "utf8");
+    assert.match(html, /<span>End date <em>\(optional\)<\/em><\/span>\s*<input name="endDate" type="date" aria-describedby="hint-endDate error-endDate" \/>/);
+    assert.match(html, /<p class="field-error" id="error-endDate" hidden><\/p>/);
+    assert.doesNotMatch(html, /name="endDate"[^>]*required/);
+    const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+    assert.match(app, /const DATE_FIELDS = \["eventDate", "endDate", "registrationDeadline"\];/);
+    assert.match(app, /\.\.\.submissionDateIssues\(data, \{ today: todayISODate\(\) \}\), \.\.\.endDateIssues\(data\)/);
+    assert.match(app, /if \(hasNoEndDate\(data\.endDate\)\) delete data\.endDate;/);
   });
 });
 

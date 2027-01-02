@@ -3,6 +3,7 @@ import { listCategories } from "./lib/categories.js";
 import { eventIdFromSearch, searchWithEventId, usesDesktopDetail } from "./lib/event-detail.js";
 import { SUBMISSION_URL, submissionErrorMessage } from "./submission-endpoint.js";
 import { submissionDateIssues } from "./lib/validate-submission.js";
+import { endDateIssues, hasNoEndDate } from "./lib/end-date.js";
 import { dateFieldErrors, responseIssues } from "./form-errors.js";
 import { eventIcs, icsFileName } from "./calendar.js";
 import {
@@ -16,6 +17,7 @@ import {
 import {
   categoryKey,
   documentTitle,
+  eventDatesText,
   eventShareUrl,
   groupByMonth,
   legendCategories,
@@ -24,7 +26,6 @@ import {
   monthTimeline,
   registerLink,
   registrationStatus,
-  rowEventDate,
   rowShortDate,
 } from "./event-display.js";
 import {
@@ -200,9 +201,9 @@ function registerHtml(event, { row = false } = {}) {
  * screen readers skip it.
  */
 function timelineHtml(event) {
-  const { days, eventDay, deadlineDay } = monthTimeline(event);
+  const { days, eventDay, spanDays, continues, deadlineDay } = monthTimeline(event);
   const tick = deadlineDay ? `<span class="timeline-deadline" data-at="${deadlineDay}"></span>` : "";
-  return `<div class="timeline" data-days="${days}" aria-hidden="true"><span class="timeline-day" data-category="${categoryKey(event.category)}" data-at="${eventDay}"></span>${tick}</div>`;
+  return `<div class="timeline" data-days="${days}" aria-hidden="true"><span class="timeline-day" data-category="${categoryKey(event.category)}" data-at="${eventDay}" data-span="${spanDays}"${continues ? " data-continues" : ""}></span>${tick}</div>`;
 }
 
 /** Day labels over a month's timelines (1, 8, 15, 22, 29), in the timeline column. Wide screens only. */
@@ -260,7 +261,7 @@ function detailBlock(event) {
       <div class="detail-facts">
         <div>
           <span class="meta-label">Event date</span>
-          <div class="meta-value">${formatDate(event.eventDate)}</div>
+          <div class="meta-value">${escapeHtml(eventDatesText(event, { year: true }))}</div>
         </div>
         <div class="${deadlineClass(event.registrationDeadline)}">
           <span class="meta-label">Register by</span>
@@ -391,7 +392,7 @@ function renderEvents(events) {
           </div>
           ${timelineHtml(event)}
           <div class="event-when">
-            <p class="event-date">${escapeHtml(rowEventDate(event.eventDate))}</p>
+            <p class="event-date">${escapeHtml(eventDatesText(event))}</p>
             <p class="event-terms ${deadlineClass(event.registrationDeadline)}">${deadline}<span class="event-cost">${escapeHtml(event.cost)}</span></p>
             ${status === "open" ? "" : deadlineBadge(event.registrationDeadline)}
           </div>
@@ -428,6 +429,7 @@ function renderEvents(events) {
 function placeTimelines(root) {
   for (const el of root.querySelectorAll("[data-days]")) el.style.setProperty("--days", el.dataset.days);
   for (const el of root.querySelectorAll("[data-at]")) el.style.setProperty("--at", el.dataset.at);
+  for (const el of root.querySelectorAll("[data-span]")) el.style.setProperty("--span", el.dataset.span);
 }
 
 // The header overview timeline (replaces the month strip). The shell goes in with the board;
@@ -547,7 +549,7 @@ function populateDetail(event) {
   detailTitle.textContent = event.name;
   detailLocation.hidden = !event.location;
   detailLocation.textContent = event.location || "";
-  detailEventDate.textContent = formatDate(event.eventDate);
+  detailEventDate.textContent = eventDatesText(event, { year: true });
   detailDeadline.textContent = formatDate(event.registrationDeadline);
   detailDeadlineWrap.className = deadlineClass(event.registrationDeadline);
   const status = regStatus(event.registrationDeadline);
@@ -999,7 +1001,7 @@ function setFormNote(message, kind) {
   formNote.textContent = message;
 }
 
-const DATE_FIELDS = ["eventDate", "registrationDeadline"];
+const DATE_FIELDS = ["eventDate", "endDate", "registrationDeadline"];
 
 /** Show these field errors (and clear the other date fields). Returns the first invalid input. */
 function setDateFieldErrors(errors) {
@@ -1021,10 +1023,17 @@ function setDateFieldErrors(errors) {
   return first;
 }
 
-/** The date rules from public/lib, against the visitor's local today. */
-function formDateErrors() {
+/** The form's values, without a blank End date (blank means a one-day event). */
+function formData() {
   const data = Object.fromEntries(new FormData(form).entries());
-  return dateFieldErrors(submissionDateIssues(data, { today: todayISODate() }));
+  if (hasNoEndDate(data.endDate)) delete data.endDate;
+  return data;
+}
+
+/** The date rules from public/lib (the end-date rules too), against the visitor's local today. */
+function formDateErrors() {
+  const data = formData();
+  return dateFieldErrors([...submissionDateIssues(data, { today: todayISODate() }), ...endDateIssues(data)]);
 }
 
 // Once a date error shows, re-check as the visitor edits either date, so it clears when fixed.
@@ -1197,7 +1206,7 @@ form.addEventListener("submit", async (event) => {
   event.preventDefault();
   setFormNote("");
 
-  const data = Object.fromEntries(new FormData(form).entries());
+  const data = formData();
   // Same date rules as the Worker, checked first so the visitor sees them at the field.
   const invalid = setDateFieldErrors(formDateErrors());
   if (invalid) {

@@ -6,6 +6,7 @@ import {
   SITE_TITLE,
   categoryKey,
   documentTitle,
+  eventDatesText,
   eventShareUrl,
   groupByMonth,
   legendCategories,
@@ -168,11 +169,15 @@ describe("schedule rows", () => {
     assert.deepEqual(monthTimeline({ eventDate: "2027-04-18", registrationDeadline: "2027-04-01" }), {
       days: 30,
       eventDay: 18,
+      spanDays: 1,
+      continues: false,
       deadlineDay: 1,
     });
     assert.deepEqual(monthTimeline({ eventDate: "2027-05-02", registrationDeadline: "2027-04-20" }), {
       days: 31,
       eventDay: 2,
+      spanDays: 1,
+      continues: false,
       deadlineDay: null,
     });
     assert.equal(monthTimeline({ eventDate: "2027-02-13", registrationDeadline: "2027-02-13" }).days, 28);
@@ -210,5 +215,44 @@ describe("schedule rows", () => {
       // A same-day register-by tick (ink) is drawn over the block, so the block mustn't be ink-dark.
       assert.ok(ratio(colour, hex("color-text")) >= 2, `${category} ${colour} too close to the tick ink`);
     }
+  });
+});
+
+describe("multi-day events", () => {
+  const ev = (eventDate, endDate = null) => ({ eventDate, endDate });
+
+  it("writes one day as before, and a range with both weekdays", () => {
+    assert.equal(eventDatesText(ev("2027-04-18")), "Sun, Apr 18");
+    assert.equal(eventDatesText(ev("2027-04-18"), { year: true }), "Apr 18, 2027");
+    assert.equal(eventDatesText(ev("2027-04-17", "2027-04-18")), "Sat–Sun, Apr 17–18");
+    assert.equal(eventDatesText(ev("2027-04-17", "2027-04-18"), { year: true }), "Sat–Sun, Apr 17–18, 2027");
+    assert.equal(eventDatesText(ev("2027-04-30", "2027-05-02")), "Fri–Sun, Apr 30–May 2");
+    assert.equal(eventDatesText(ev("2027-12-30", "2028-01-02")), "Thu–Sun, Dec 30, 2027–Jan 2, 2028");
+  });
+
+  it("treats an end date the server would refuse as a one-day event (shared lastEventDay)", () => {
+    for (const endDate of ["2027-04-16", "2027-05-30", "2027-4-18", "", undefined]) {
+      assert.equal(eventDatesText(ev("2027-04-17", endDate)), "Sat, Apr 17", String(endDate));
+    }
+    assert.equal(eventDatesText(ev("2027-04-17", "2027-04-30")), "Sat–Fri, Apr 17–30"); // 14 days: the longest allowed
+  });
+
+  it("spans the row track to the last day, cut at the month's end", () => {
+    assert.equal(monthTimeline(ev("2027-04-17", "2027-04-18")).spanDays, 2);
+    assert.equal(monthTimeline(ev("2027-04-29", "2027-05-03")).spanDays, 2);
+    assert.equal(monthTimeline(ev("2027-04-29", "2027-05-03")).continues, true);
+    assert.equal(monthTimeline(ev("2027-04-29", "2027-04-30")).continues, false);
+    assert.equal(monthTimeline(ev("2027-04-17")).spanDays, 1);
+    assert.equal(monthTimeline(ev("2027-04-17", "2027-05-30")).spanDays, 1);
+  });
+
+  it("shows the range on the row, in the inline detail and in the dialog, and spans the track", () => {
+    const app = readFileSync(new URL("../public/app.js", import.meta.url), "utf8");
+    assert.match(app, /<p class="event-date">\$\{escapeHtml\(eventDatesText\(event\)\)\}<\/p>/);
+    assert.match(app, /<div class="meta-value">\$\{escapeHtml\(eventDatesText\(event, \{ year: true \}\)\)\}<\/div>/);
+    assert.match(app, /detailEventDate\.textContent = eventDatesText\(event, \{ year: true \}\);/);
+    assert.match(app, /data-at="\$\{eventDay\}" data-span="\$\{spanDays\}"/);
+    const css = readFileSync(new URL("../public/styles.css", import.meta.url), "utf8");
+    assert.match(css, /\.timeline-day \{[^}]*width: max\(var\(--span, 1\) \* 100% \/ var\(--days, 31\), 0\.6rem\);/);
   });
 });

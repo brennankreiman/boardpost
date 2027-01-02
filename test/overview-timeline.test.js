@@ -1,8 +1,8 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { MAX_EVENT_DAYS } from "../public/lib/end-date.js";
 import {
-  MAX_SPAN_DAYS,
   MIN_BAR_PX,
   eventSpan,
   overviewCardText,
@@ -27,9 +27,9 @@ describe("eventSpan", () => {
     for (const endDate of [null, "", "soon", "2027-04-16", "2027-4-18"]) {
       assert.equal(eventSpan(ev("a", "2027-04-17", { endDate })).days, 1, String(endDate));
     }
-    const max = new Date(Date.UTC(2027, 3, 17 + MAX_SPAN_DAYS - 1)).toISOString().slice(0, 10);
-    assert.equal(eventSpan(ev("a", "2027-04-17", { endDate: max })).days, MAX_SPAN_DAYS);
-    const over = new Date(Date.UTC(2027, 3, 17 + MAX_SPAN_DAYS)).toISOString().slice(0, 10);
+    const max = new Date(Date.UTC(2027, 3, 17 + MAX_EVENT_DAYS - 1)).toISOString().slice(0, 10);
+    assert.equal(eventSpan(ev("a", "2027-04-17", { endDate: max })).days, MAX_EVENT_DAYS);
+    const over = new Date(Date.UTC(2027, 3, 17 + MAX_EVENT_DAYS)).toISOString().slice(0, 10);
     assert.equal(eventSpan(ev("a", "2027-04-17", { endDate: over })).days, 1);
   });
 });
@@ -146,7 +146,7 @@ describe("overviewCardText", () => {
       name: "Event a",
       detail: "Sun, Apr 18 · Road · Monterey, CA",
     });
-    assert.equal(overviewCardText(ev("a", "2027-04-17", { endDate: "2027-04-18" })).detail, "Sat, Apr 17 – Sun, Apr 18 · Road");
+    assert.equal(overviewCardText(ev("a", "2027-04-17", { endDate: "2027-04-18" })).detail, "Sat–Sun, Apr 17–18 · Road");
   });
 });
 

@@ -462,14 +462,24 @@ main {
   left: calc((var(--at) - 1) * 100% / var(--days, 31));
 }
 
-/* At least 0.6rem wide on narrow tracks, and never past the track's right edge (day 31 at 320px). */
+/* Spans --span days (a multi-day event, cut at the month's end). At least 0.6rem wide on narrow
+   tracks, and never past the track's right edge (day 31 at 320px). */
 .timeline-day {
   top: 0.25rem;
   bottom: 0.25rem;
-  width: max(100% / var(--days, 31), 0.6rem);
-  left: min((var(--at) - 1) * 100% / var(--days, 31), 100% - max(100% / var(--days, 31), 0.6rem));
+  width: max(var(--span, 1) * 100% / var(--days, 31), 0.6rem);
+  left: min(
+    (var(--at) - 1) * 100% / var(--days, 31),
+    100% - max(var(--span, 1) * 100% / var(--days, 31), 0.6rem)
+  );
   border-radius: 3px;
   background: var(--cat, var(--cat-other));
+}
+
+/* Runs on into next month: a square right end says "continues". */
+.timeline-day[data-continues] {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
 }
 
 .timeline-deadline {
@@ -1089,6 +1099,13 @@ button.overview-month:hover {
   color: var(--color-danger);
   font-size: var(--text-sm);
   font-weight: var(--weight-semibold);
+}
+
+/* A short line under a field ("Leave blank for one day"); an error below it adds to it. */
+.field-hint {
+  margin: 0;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
 }
 
 .filter-range-error {

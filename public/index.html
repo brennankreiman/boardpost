@@ -119,6 +119,14 @@
           </div>
           <div class="field-cell">
             <label class="field">
+              <span>End date <em>(optional)</em></span>
+              <input name="endDate" type="date" aria-describedby="hint-endDate error-endDate" />
+            </label>
+            <p class="field-hint" id="hint-endDate">For events over several days. Leave blank for one day.</p>
+            <p class="field-error" id="error-endDate" hidden></p>
+          </div>
+          <div class="field-cell">
+            <label class="field">
               <span>Register by</span>
               <input name="registrationDeadline" type="date" required aria-describedby="error-registrationDeadline" />
             </label>
