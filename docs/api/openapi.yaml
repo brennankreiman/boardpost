@@ -48,8 +48,9 @@ tags:
       Organizer sign-in (Phase 3) with an emailed magic link and a session cookie. Every answer is
       `Cache-Control: no-store` with no CORS headers. Every POST must be same-origin
       (`Sec-Fetch-Site: same-origin`, else a matching `Origin`; 403 `cross_origin`) and declare
-      `Content-Type: application/json` (415). Bodies are at most 4 KiB (413). These routes read only
-      the session cookie; `/api/admin/*` reads only Cloudflare Access. See docs/api/organizer-sign-in.md.
+      `Content-Type: application/json` (415). Bodies are at most 4 KiB (413), 8 KiB for
+      `/api/org/apply`. These routes read only the session cookie; `/api/admin/*` reads only
+      Cloudflare Access. See docs/api/organizer-sign-in.md.
 
 paths:
   /api/auth/config:
@@ -186,7 +187,7 @@ paths:
       tags: [auth]
       summary: Who is signed in
       description: >-
-        Always 200 for a normal answer: `{ user, session }` when signed in, `{ "user": null }` when
+        Always 200 for a normal answer: `{ user, session, org }` when signed in, `{ "user": null }` when
         not (no cookie, or a dead one, which is cleared). Signed out is not an error, so signed-out
         page loads log nothing. When the call pushes the session's idle expiry forward (at most
         daily), the cookie is re-sent with the new Max-Age. 503 `sign_in_unavailable` when the
@@ -208,8 +209,101 @@ paths:
                     description: Present only when signed in.
                     type: object
                     properties: { expiresAt: { type: string, format: date-time } }
+                  org:
+                    description: >-
+                      Present only when signed in. The user's organizer org, or null before they
+                      apply. One org per user for now; several would make this a list.
+                    type: [object, "null"]
+                    properties:
+                      id: { type: string }
+                      name: { type: [string, "null"], description: "null for a solo org" }
+                      solo: { type: boolean }
+                      role: { type: string, enum: [owner, staff] }
+                      status: { type: string, enum: [applied, approved, rejected, suspended] }
         "405": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
+
+  /api/org:
+    get:
+      tags: [auth]
+      summary: The signed-in user's organizer org
+      description: >-
+        `{ "org": null }` before applying. `statusReason` is the admin's reason, shown only for
+        rejected and suspended orgs. 401 `unauthorized` when signed out; 503 `apply_unavailable`
+        when the database isn't configured.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200":
+          description: The org, or null.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [org]
+                properties:
+                  org: { oneOf: [{ $ref: "#/components/schemas/OrgApplication" }, { type: "null" }] }
+        "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
+  /api/org/apply:
+    post:
+      tags: [auth]
+      summary: Apply as an organizer, or re-apply after a rejection
+      description: |
+        Needs a live session. The form is checked first (so a form with mistakes doesn't spend the
+        Turnstile token), then Turnstile (action `apply`), then the daily limit: 5 applications per
+        user per UTC day, counting every one that passes Turnstile.
+        - No org yet: creates the org (status `applied`) with the user as its owner. 201.
+        - The user's org was rejected: the owner re-applies. The same org goes back to `applied`,
+          its reason and review are cleared, and the earlier application stays in the org's
+          history. 200.
+        - Applied, approved or suspended: 409 `already_member`, with the org in `error.detail.org`.
+        - kind `solo` ("Just me"): no name (one sent is ignored), and the website is optional.
+          kind `org`: name and website are required.
+        - The website takes http or https with a dotted host name. Without a scheme, `https://` is
+          added. It's returned as the URL parser writes it (for example with a trailing `/`).
+      security: [{ sessionCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [kind, contactEmail, turnstileToken]
+              properties:
+                kind: { type: string, enum: [org, solo] }
+                name: { type: string, maxLength: 120, description: "Required for kind org; ignored for solo" }
+                website: { type: string, maxLength: 500, description: "Required for kind org; optional for solo" }
+                contactEmail: { type: string, format: email }
+                sanctioningBody: { type: string, maxLength: 120 }
+                sanctioningId: { type: string, maxLength: 80 }
+                note: { type: string, maxLength: 600, description: "Anything else? Newlines allowed." }
+                turnstileToken: { type: string }
+      responses:
+        "200":
+          description: Re-applied after a rejection.
+          content:
+            application/json:
+              schema: { type: object, properties: { org: { $ref: "#/components/schemas/OrgApplication" } } }
+        "201":
+          description: Applied.
+          content:
+            application/json:
+              schema: { type: object, properties: { org: { $ref: "#/components/schemas/OrgApplication" } } }
+        "400":
+          description: >-
+            `invalid_application` (`error.detail.fields` maps each bad field to its message, in
+            form order; `error.message` is the first), `turnstile_failed`, or `invalid_body`.
+          $ref: "#/components/responses/Error"
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { description: "`not_owner`: only the org's owner re-applies. `cross_origin` as on every POST.", $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/Error" }
+        "409": { description: "`already_member` (with `error.detail.org`), or `conflict` (the org changed meanwhile; reload).", $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "429": { description: "`rate_limited`, with Retry-After.", $ref: "#/components/responses/Error" }
+        "503": { description: "`apply_unavailable` (Turnstile or the database isn't set up).", $ref: "#/components/responses/Error" }
 
   /api/events:
     get:
@@ -1013,6 +1107,23 @@ components:
               event: { $ref: "#/components/schemas/PendingEvent" }
 
   schemas:
+    OrgApplication:
+      type: object
+      properties:
+        id: { type: string }
+        kind: { type: string, enum: [org, solo] }
+        name: { type: [string, "null"] }
+        solo: { type: boolean }
+        website: { type: [string, "null"] }
+        contactEmail: { type: string }
+        sanctioningBody: { type: [string, "null"] }
+        sanctioningId: { type: [string, "null"] }
+        note: { type: [string, "null"] }
+        status: { type: string, enum: [applied, approved, rejected, suspended] }
+        statusReason: { type: [string, "null"], description: "The admin's reason; only for rejected and suspended" }
+        role: { type: string, enum: [owner, staff] }
+        appliedAt: { type: string, format: date-time }
+        reviewedAt: { type: [string, "null"], format: date-time }
     Error:
       type: object
       required: [error]

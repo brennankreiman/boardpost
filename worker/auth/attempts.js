@@ -1,17 +1,19 @@
 /**
- * Hourly sign-in limits, counted in D1 (auth_attempts). The Workers rate-limit binding only
- * counts per 10 or 60 seconds, so it covers bursts and this covers the hour.
+ * Sign-in and apply limits, counted in D1 (auth_attempts). The Workers rate-limit binding only
+ * counts per 10 or 60 seconds, so it covers bursts and this covers the hour (or the day).
  *
- * Windows are fixed (they start on the hour, UTC), so up to twice a limit can pass across a
+ * Windows are fixed (they start on the hour or the day, UTC), so up to twice a limit can pass across a
  * window boundary. That's fine for these limits, which stop inbox flooding and guessing, not
  * single requests.
  */
 
 export const HOUR_MS = 60 * 60 * 1000;
+export const DAY_MS = 24 * HOUR_MS;
 export const AUTH_LIMITS = Object.freeze({
   link_email: Object.freeze({ limit: 5, windowMs: HOUR_MS }), // links sent to one address
   link_ip: Object.freeze({ limit: 20, windowMs: HOUR_MS }), // links requested from one IP prefix
   verify_fail_ip: Object.freeze({ limit: 10, windowMs: HOUR_MS }), // bad or used links from one IP prefix
+  apply_user: Object.freeze({ limit: 5, windowMs: DAY_MS }), // organizer applications from one user (UTC day)
 });
 
 /**
