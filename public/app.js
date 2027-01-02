@@ -6,14 +6,20 @@ import { submissionDateIssues } from "./lib/validate-submission.js";
 import { dateFieldErrors, responseIssues } from "./form-errors.js";
 import { eventIcs, icsFileName } from "./calendar.js";
 import {
+  MIN_MONTH_PX,
+  overviewCardText,
+  overviewInnerHtml,
+  overviewLayout,
+  overviewMonths,
+  overviewWidth,
+} from "./overview-timeline.js";
+import {
   categoryKey,
   documentTitle,
   eventShareUrl,
   groupByMonth,
   legendCategories,
   monthHeadingId,
-  monthStrip,
-  monthStripHtml,
   monthSummary,
   monthTimeline,
   registerLink,
@@ -397,10 +403,10 @@ function renderEvents(events) {
       `;
   };
 
-  // Month strip, then a serif heading and a one-line summary per month (the list is sorted).
+  // Overview timeline, then a serif heading and a one-line summary per month (the list is sorted).
   const today = todayISODate();
   board.innerHTML =
-    stripHtml(events) +
+    OVERVIEW_SHELL +
     legendHtml(events) +
     groupByMonth(events)
       .map(
@@ -412,6 +418,7 @@ function renderEvents(events) {
       )
       .join("");
   placeTimelines(board);
+  watchOverview();
 }
 
 /**
@@ -423,27 +430,92 @@ function placeTimelines(root) {
   for (const el of root.querySelectorAll("[data-at]")) el.style.setProperty("--at", el.dataset.at);
 }
 
-// The month the strip shows as selected: none until the visitor picks one, then their last jump
-// (cleared if a filter leaves that month empty).
-let selectedMonth = null;
+// The header overview timeline (replaces the month strip). The shell goes in with the board;
+// drawOverview fills it once the space can be measured, and again when that space changes.
+const OVERVIEW_SHELL = `
+  <nav class="overview" aria-label="Events by month">
+    <div class="overview-scroll"><div class="overview-canvas"></div></div>
+    <div class="overview-card" aria-hidden="true" hidden></div>
+  </nav>`;
 
-function stripFragment(html) {
-  return document.createRange().createContextualFragment(html);
+const overviewObserver = typeof ResizeObserver === "function" ? new ResizeObserver(() => drawOverview()) : null;
+
+function watchOverview() {
+  overviewObserver?.disconnect();
+  const nav = board.querySelector(".overview");
+  if (nav && overviewObserver) overviewObserver.observe(nav);
+  else drawOverview();
 }
 
-function stripHtml(events) {
-  const cells = monthStrip(events);
-  if (!cells.some((cell) => cell.key === selectedMonth && cell.count)) selectedMonth = null;
-  return monthStripHtml(cells, selectedMonth);
+/** Lay out the overview for the width it has, then position its marks through the CSSOM. */
+function drawOverview() {
+  const nav = board.querySelector(".overview");
+  if (!nav) return;
+  const scroller = nav.querySelector(".overview-scroll");
+  const canvas = nav.querySelector(".overview-canvas");
+  const narrow = window.matchMedia("(max-width: 640px)").matches;
+  const minMonth = narrow ? MIN_MONTH_PX.narrow : MIN_MONTH_PX.wide;
+  const width = overviewWidth(overviewMonths(visibleEvents).length, scroller.clientWidth, minMonth);
+  const layout = overviewLayout(visibleEvents, { width });
+  canvas.innerHTML = overviewInnerHtml(layout);
+  canvas.style.setProperty("--width", `${layout.width}px`);
+  for (const el of canvas.querySelectorAll("[data-x]")) el.style.setProperty("--x", `${el.dataset.x}px`);
+  for (const el of canvas.querySelectorAll("[data-w]")) el.style.setProperty("--w", `${el.dataset.w}px`);
+  for (const el of canvas.querySelectorAll("[data-lane]")) el.style.setProperty("--lane", el.dataset.lane);
+  for (const el of canvas.querySelectorAll("[data-lanes]")) el.style.setProperty("--lanes", el.dataset.lanes);
+  nav.classList.toggle("is-scrollable", layout.width > scroller.clientWidth + 1);
+  scroller.onscroll = () => updateOverviewFade(nav, scroller);
+  updateOverviewFade(nav, scroller);
+  hideOverviewCard();
+}
+
+/** The right-edge fade means "more this way", so it goes once the line is scrolled to the end. */
+function updateOverviewFade(nav, scroller) {
+  nav.classList.toggle("is-at-end", scroller.scrollLeft + scroller.clientWidth >= scroller.scrollWidth - 1);
+}
+
+/** A tap or click on a bar: scroll to the event's row, focus its name, and highlight it briefly. */
+let targetTimer = 0;
+function jumpToEvent(id) {
+  const row = [...board.querySelectorAll(".event-row[data-event-id]")].find((el) => el.dataset.eventId === id);
+  if (!row) return;
+  hideOverviewCard();
+  const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  row.scrollIntoView({ block: "center", behavior: smooth ? "smooth" : "auto" });
+  nameButton(id)?.focus({ preventScroll: true });
+  for (const el of board.querySelectorAll(".event-row.is-target")) el.classList.remove("is-target");
+  row.classList.add("is-target");
+  clearTimeout(targetTimer);
+  targetTimer = setTimeout(() => row.classList.remove("is-target"), 2000);
+}
+
+/** Desktop hover card for a bar (mouse only; a tap jumps straight to the row). Decorative. */
+function showOverviewCard(bar) {
+  const nav = bar.closest(".overview");
+  const event = findFetchedEvent(bar.dataset.barEvent);
+  if (!nav || !event) return;
+  const card = nav.querySelector(".overview-card");
+  const { name, detail } = overviewCardText(event);
+  card.replaceChildren(Object.assign(document.createElement("strong"), { textContent: name }), document.createTextNode(detail));
+  card.hidden = false;
+  const navBox = nav.getBoundingClientRect();
+  const barBox = bar.getBoundingClientRect();
+  const center = barBox.left + barBox.width / 2 - navBox.left;
+  const left = Math.min(Math.max(center - card.offsetWidth / 2, 0), navBox.width - card.offsetWidth);
+  card.style.setProperty("--card-x", `${left}px`);
+  card.style.setProperty("--card-y", `${barBox.bottom - navBox.top + 8}px`);
+  card.style.setProperty("--arrow-x", `${center - left}px`);
+}
+
+function hideOverviewCard() {
+  const card = board.querySelector(".overview-card");
+  if (card) card.hidden = true;
 }
 
 /** Scroll to a month's heading and move focus there, so keyboard and screen-reader users land too. */
 function jumpToMonth(key) {
   const heading = document.getElementById(monthHeadingId(key));
   if (!heading) return;
-  selectedMonth = key;
-  // Redraw the strip from the same markup function, so aria-current moves to the picked month.
-  board.querySelector(".month-strip")?.replaceWith(stripFragment(stripHtml(visibleEvents)));
   const smooth = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   heading.scrollIntoView({ block: "start", behavior: smooth ? "smooth" : "auto" });
   heading.focus({ preventScroll: true });
@@ -984,6 +1056,21 @@ dialog.addEventListener("close", () => {
   target.focus();
 });
 
+// A month label reached with Tab may be half off the scrolled line: bring it fully into view
+// (scroll-padding keeps it clear of the fade).
+board.addEventListener("focusin", (event) => {
+  const label = event.target instanceof Element ? event.target.closest(".overview-month") : null;
+  if (label) label.scrollIntoView({ inline: "nearest", block: "nearest" });
+});
+
+board.addEventListener("pointerover", (event) => {
+  const bar = event.target instanceof Element ? event.target.closest("[data-bar-event]") : null;
+  if (bar && event.pointerType === "mouse") showOverviewCard(bar);
+});
+board.addEventListener("pointerout", (event) => {
+  if (event.target instanceof Element && event.target.closest("[data-bar-event]")) hideOverviewCard();
+});
+
 openFormBtn.addEventListener("click", openEventForm);
 document.getElementById("close-form").addEventListener("click", closeEventForm);
 document.getElementById("cancel-form").addEventListener("click", closeEventForm);
@@ -994,9 +1081,14 @@ board.addEventListener("click", (event) => {
     openEventForm();
     return;
   }
-  const monthCell = target.closest(".month-cell[data-month]");
-  if (monthCell) {
-    jumpToMonth(monthCell.dataset.month);
+  const monthLabel = target.closest(".overview-month[data-month]");
+  if (monthLabel) {
+    jumpToMonth(monthLabel.dataset.month);
+    return;
+  }
+  const overviewBar = target.closest("[data-bar-event]");
+  if (overviewBar) {
+    jumpToEvent(overviewBar.dataset.barEvent);
     return;
   }
   if (target.closest("[data-clear-filters]")) {

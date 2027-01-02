@@ -60,56 +60,7 @@ export function groupByMonth(events) {
   return groups;
 }
 
-const monthShortFmt = new Intl.DateTimeFormat("en-US", { month: "short", timeZone: "UTC" });
 const dayFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
-
-export const MONTH_STRIP_MAX = 12;
-
-/**
- * Cells for the month strip: every month from the first to the last month that has events,
- * including empty months in between, capped at MONTH_STRIP_MAX.
- * @returns {{ key: string, short: string, year: string, label: string, count: number }[]}
- */
-export function monthStrip(events, max = MONTH_STRIP_MAX) {
-  const groups = groupByMonth(events);
-  if (!groups.length) return [];
-  const counts = new Map(groups.map((g) => [g.key, g.events.length]));
-  const [y0, m0] = groups[0].key.split("-").map(Number);
-  const last = groups.at(-1).key;
-  const cells = [];
-  for (let i = 0; cells.length < max; i++) {
-    const date = new Date(Date.UTC(y0, m0 - 1 + i, 1));
-    const key = date.toISOString().slice(0, 7);
-    if (key > last) break;
-    cells.push({
-      key,
-      short: monthShortFmt.format(date),
-      year: String(date.getUTCFullYear()),
-      label: monthFmt.format(date),
-      count: counts.get(key) ?? 0,
-    });
-  }
-  return cells;
-}
-
-/**
- * The month strip's markup. Hidden (empty string) with fewer than two months. Months with events
- * are buttons that jump to their heading; empty months are plain text. Only the `selected` month
- * carries aria-current, and none does until the visitor picks one.
- */
-export function monthStripHtml(cells, selected = null) {
-  if (cells.length < 2) return "";
-  const items = cells
-    .map((cell) => {
-      const count = cell.count ? `${cell.count} ${cell.count === 1 ? "event" : "events"}` : "none yet";
-      const inner = `<span class="month-cell-year">${cell.year}</span><span class="month-cell-name">${cell.short}</span><span class="month-cell-count">${count}</span>`;
-      if (!cell.count) return `<li><span class="month-cell is-empty">${inner}</span></li>`;
-      const current = cell.key === selected ? ` aria-current="true"` : "";
-      return `<li><button type="button" class="month-cell" data-month="${cell.key}" aria-label="${cell.label}, ${count}"${current}>${inner}</button></li>`;
-    })
-    .join("");
-  return `<nav class="month-strip" aria-label="Jump to a month"><ul>${items}</ul></nav>`;
-}
 
 /**
  * The line under a month heading: "2 events. Next to close: Apr 1." The next deadline is the
