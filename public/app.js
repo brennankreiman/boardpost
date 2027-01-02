@@ -415,7 +415,7 @@ function renderEvents(events) {
       .map(
         (group) => `
           <h2 class="month-heading" id="${monthHeadingId(group.key)}" tabindex="-1">${escapeHtml(group.label)}</h2>
-          <p class="month-lede">${escapeHtml(monthSummary(group.events, today))}</p>
+          <p class="month-lede">${escapeHtml(monthSummary(group.events))}</p>
           ${monthAxisHtml(group)}
           ${group.events.map(rowHtml).join("")}`
       )

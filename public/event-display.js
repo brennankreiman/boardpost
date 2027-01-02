@@ -64,19 +64,9 @@ export function groupByMonth(events) {
 
 const dayFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
-/**
- * The line under a month heading: "2 events. Next to close: Apr 1." The next deadline is the
- * earliest register-by date that hasn't passed (today, local, still counts). It gets its year
- * when that differs from the month's ("Next to close: Dec 31, 2026." under August 2027).
- */
-export function monthSummary(events, today) {
-  const count = `${events.length} ${events.length === 1 ? "event" : "events"}.`;
-  const open = events
-    .map((event) => event.registrationDeadline)
-    .filter((deadline) => deadline && deadline >= today)
-    .sort();
-  if (open.length) return `${count} Next to close: ${rowShortDate(open[0], events[0].eventDate)}.`;
-  return `${count} Registration has closed.`;
+/** The line under a month heading: the month's event count, "1 event." or "3 events." */
+export function monthSummary(events) {
+  return `${events.length} ${events.length === 1 ? "event" : "events"}.`;
 }
 
 /** The id of a month's heading, for the strip's jump links. */
@@ -105,6 +95,11 @@ export function rowEventDate(iso) {
 const weekdayOnlyFmt = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
 const monthDayFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
+/** The label over an event's dates: "Dates" when it runs over several days, else "Event date". */
+export function eventDatesLabel(event) {
+  return lastEventDay(event) === event.eventDate ? "Event date" : "Dates";
+}
+
 /**
  * An event's dates as one phrase. One day: "Sun, Apr 18" on a row, "Apr 18, 2027" in the detail
  * (as before). Several days (a valid endDate, via lastEventDay): "Sat–Sun, Apr 17–18",
@@ -113,11 +108,6 @@ const monthDayFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "num
  * @param {{ eventDate: string, endDate?: string|null }} event
  * @param {{ year?: boolean }} options `year: true` for the detail, false for rows and the timeline card.
  */
-/** The label over an event's dates: "Dates" when it runs over several days, else "Event date". */
-export function eventDatesLabel(event) {
-  return lastEventDay(event) === event.eventDate ? "Event date" : "Dates";
-}
-
 export function eventDatesText(event, { year = false } = {}) {
   const start = event.eventDate;
   const end = lastEventDay(event);
