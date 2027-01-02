@@ -319,7 +319,7 @@ describe("POST /api/auth/verify", { skip }, () => {
     const env = stagingEnv();
     const first = await signIn(env, "a@example.com");
     const second = await signIn(env, "b@example.com", { headers: { Cookie: `${SESSION_COOKIE}=${first.session}` } });
-    assert.equal((await call(env, get("/api/me", { Cookie: `${SESSION_COOKIE}=${first.session}` }))).res.status, 401);
+    assert.deepEqual((await call(env, get("/api/me", { Cookie: `${SESSION_COOKIE}=${first.session}` }))).body, { user: null });
     assert.equal((await call(env, get("/api/me", { Cookie: `${SESSION_COOKIE}=${second.session}` }))).body.user.email, "b@example.com");
   });
 
@@ -332,26 +332,56 @@ describe("POST /api/auth/verify", { skip }, () => {
 });
 
 describe("POST /api/auth/logout and GET /api/me", { skip }, () => {
-  it("sign out ends the session and clears the cookie; /api/me is then 401", async (t) => {
+  it("sign out ends the session and clears the cookie; /api/me then answers user null", async (t) => {
     quiet(t);
     const env = stagingEnv();
     const { session } = await signIn(env);
     const out = await call(env, post("/api/auth/logout", {}, { headers: { Cookie: `${SESSION_COOKIE}=${session}` } }));
     assert.equal(out.res.status, 204);
     assert.equal(out.cookie, `${SESSION_COOKIE}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`);
-    assert.equal((await call(env, get("/api/me", { Cookie: `${SESSION_COOKIE}=${session}` }))).res.status, 401);
+    const after = await call(env, get("/api/me", { Cookie: `${SESSION_COOKIE}=${session}` }));
+    assert.deepEqual([after.res.status, after.body], [200, { user: null }]);
     assert.equal((await call(env, post("/api/auth/logout", {}))).res.status, 204, "signed out already: still 204");
     assert.equal((await call(env, post("/api/auth/logout", {}, { headers: { "Sec-Fetch-Site": "cross-site", Cookie: `${SESSION_COOKIE}=${session}` } }))).res.status, 403);
   });
 
-  it("/api/me: 401 without a cookie (no Set-Cookie); a dead cookie is cleared", async (t) => {
+  it("/api/me signed out: 200 { user: null }, no Set-Cookie without a cookie; a dead cookie is cleared", async (t) => {
     quiet(t);
     const env = stagingEnv();
     const none = await call(env, get("/api/me"));
-    assert.deepEqual([none.res.status, none.body.error.code, none.cookie], [401, "unauthorized", null]);
-    const dead = await call(env, get("/api/me", { Cookie: `${SESSION_COOKIE}=${"z".repeat(43)}` }));
-    assert.equal(dead.res.status, 401);
-    assert.match(dead.cookie, /Max-Age=0/);
+    assert.deepEqual([none.res.status, none.body, none.cookie], [200, { user: null }, null]);
+    assert.match(none.res.headers.get("Content-Type"), /^application\/json/);
+    for (const [label, value] of [["unknown", "z".repeat(43)], ["malformed", "nope"]]) {
+      const dead = await call(env, get("/api/me", { Cookie: `${SESSION_COOKIE}=${value}` }));
+      assert.deepEqual([dead.res.status, dead.body], [200, { user: null }], label);
+      assert.equal(dead.cookie, `${SESSION_COOKIE}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`, label);
+    }
+    const expired = await signIn(env);
+    const late = await call(env, get("/api/me", { Cookie: `${SESSION_COOKIE}=${expired.session}` }), { now: new Date(NOW.getTime() + SESSION_IDLE_MS + 1000) });
+    assert.deepEqual([late.res.status, late.body], [200, { user: null }], "expired");
+    assert.match(late.cookie, /^__Host-bp_session=; Max-Age=0;/, "expired");
+    const other = await call(env, get("/api/me", { Cookie: "theme=dark" }));
+    assert.deepEqual([other.body, other.cookie], [{ user: null }, null], "another cookie only: nothing to clear");
+  });
+
+  it("/api/me signed in: { user, session }; never 401; POST is 405", async (t) => {
+    quiet(t);
+    const env = stagingEnv();
+    const { session } = await signIn(env);
+    const me = await call(env, get("/api/me", { Cookie: `${SESSION_COOKIE}=${session}` }));
+    assert.equal(me.res.status, 200);
+    assert.deepEqual(Object.keys(me.body).sort(), ["session", "user"]);
+    assert.equal(me.body.user.email, "rider@example.com");
+    const wrong = await call(env, post("/api/me", {}));
+    assert.deepEqual([wrong.res.status, wrong.res.headers.get("Allow")], [405, "GET, HEAD"]);
+  });
+
+  it("/api/me without D1: 503 sign_in_unavailable, and the cookie is left alone", async (t) => {
+    quiet(t);
+    for (const headers of [{}, { Cookie: `${SESSION_COOKIE}=${"z".repeat(43)}` }]) {
+      const { res, body, cookie } = await call({ DEPLOY_ENV: "staging", EMAIL_MODE: "capture" }, get("/api/me", headers));
+      assert.deepEqual([res.status, body.error.code, cookie], [503, "sign_in_unavailable", null]);
+    }
   });
 
   it("/api/me after a day re-sends the cookie with the pushed expiry", async (t) => {
@@ -371,8 +401,11 @@ describe("POST /api/auth/logout-all", { skip }, () => {
     env.DB.sqlite
       .prepare("SELECT COUNT(*) AS n FROM sessions s JOIN users u ON u.id = s.user_id WHERE u.email = ? AND s.revoked_at IS NULL")
       .get(userEmail).n;
-  const meStatus = async (env, session, now = NOW) =>
-    (await call(env, get("/api/me", { Cookie: `${SESSION_COOKIE}=${session}` }), { now })).res.status;
+  const signedIn = async (env, session, now = NOW) => {
+    const { res, body } = await call(env, get("/api/me", { Cookie: `${SESSION_COOKIE}=${session}` }), { now });
+    assert.equal(res.status, 200);
+    return body.user !== null;
+  };
   const logoutAll = (session, headers = {}) =>
     post("/api/auth/logout-all", {}, { headers: session ? { Cookie: `${SESSION_COOKIE}=${session}`, ...headers } : headers });
 
@@ -389,9 +422,9 @@ describe("POST /api/auth/logout-all", { skip }, () => {
     assert.deepEqual([out.res.status, out.body], [204, null]);
     assert.equal(out.cookie, `${SESSION_COOKIE}=; Max-Age=0; Path=/; HttpOnly; Secure; SameSite=Lax`);
     assert.equal(live(env, "rider@example.com"), 0);
-    assert.equal(await meStatus(env, phone), 401);
-    assert.equal(await meStatus(env, laptop), 401, "the other device is signed out too");
-    assert.equal(await meStatus(env, other), 200, "another user's session stays");
+    assert.equal(await signedIn(env, phone), false);
+    assert.equal(await signedIn(env, laptop), false, "the other device is signed out too");
+    assert.equal(await signedIn(env, other), true, "another user's session stays");
     assert.equal(live(env, "other@example.com"), 1);
   });
 
@@ -412,13 +445,13 @@ describe("POST /api/auth/logout-all", { skip }, () => {
       const out = await call(env, request, { now: expired });
       assert.equal(out.res.status, 204, label);
       assert.match(out.cookie, /^__Host-bp_session=; Max-Age=0;/, label);
-      assert.equal(await meStatus(env, second, expired), 200, `${label}: the live session stays`);
+      assert.equal(await signedIn(env, second, expired), true, `${label}: the live session stays`);
     }
 
     assert.equal((await call(env, post("/api/auth/logout", {}, { headers: { Cookie: `${SESSION_COOKIE}=${second}` } }), { now: expired })).res.status, 204);
     const third = (await signIn(env, "rider@example.com", { now: expired })).session;
     assert.equal((await call(env, logoutAll(second), { now: expired })).res.status, 204, "a signed-out cookie");
-    assert.equal(await meStatus(env, third, expired), 200, "a revoked cookie ends nothing");
+    assert.equal(await signedIn(env, third, expired), true, "a revoked cookie ends nothing");
   });
 
   it("is a same-origin JSON POST: cross-site is 403, a form is 415, GET is 405, and nothing is ended", async (t) => {
@@ -431,7 +464,7 @@ describe("POST /api/auth/logout-all", { skip }, () => {
     assert.deepEqual([form.res.status, form.cookie], [415, null]);
     const read = await call(env, get("/api/auth/logout-all", { Cookie: `${SESSION_COOKIE}=${session}` }));
     assert.deepEqual([read.res.status, read.res.headers.get("Allow")], [405, "POST"]);
-    assert.equal(await meStatus(env, session), 200);
+    assert.equal(await signedIn(env, session), true);
     assert.equal(live(env, "rider@example.com"), 1);
   });
 
@@ -483,7 +516,7 @@ describe("sign-in routes: privacy and separation", { skip }, () => {
     const admin = await handleAdmin(new Request(`${HOST}/api/admin/whoami`, { headers: { Cookie: `${SESSION_COOKIE}=${session}` } }), env, await accessOptions());
     assert.equal(admin.status, 401);
     const me = await call(env, get("/api/me", { "Cf-Access-Jwt-Assertion": await accessToken() }));
-    assert.equal(me.res.status, 401);
+    assert.deepEqual([me.res.status, me.body], [200, { user: null }]);
   });
 
   it("the deployed Worker answers them, with the site's security headers", async () => {
