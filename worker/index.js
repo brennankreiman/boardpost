@@ -7,6 +7,7 @@ import { handleModeration } from "./moderation/index.js";
 import { routeRequest } from "./router.js";
 import { withSecurityHeaders } from "./security-headers.js";
 import { exportToR2, pruneIdempotencyKeys } from "./nightly.js";
+import { pruneAuth } from "./auth/prune.js";
 import { handleSubmission, retryGithubIssues } from "./submissions.js";
 
 export default {
@@ -34,7 +35,7 @@ export default {
   },
 
   // Nightly cron (wrangler.jsonc triggers): reopen review issues GitHub refused at submit time,
-  // back the published events up to R2, and prune old idempotency records.
+  // back the published events up to R2, and prune old idempotency and sign-in records.
   async scheduled(controller, env, ctx) {
     ctx.waitUntil(runNightly(env));
   },
@@ -54,6 +55,7 @@ export async function runNightly(env, { now = new Date(), githubFetch = fetch } 
     githubIssueRetry: () => retryGithubIssues(env, { now, githubFetch }),
     r2Export: () => exportToR2(env, { now }),
     idempotencyPrune: () => pruneIdempotencyKeys(env, { now }),
+    authPrune: () => pruneAuth(env, { now }),
   };
   const names = Object.keys(jobs);
   const settled = await Promise.allSettled(names.map((name) => jobs[name]()));
