@@ -1,7 +1,7 @@
 // Phase 3 slice 1, PR 2: sending email (worker/email/), the captured outbox, and Turnstile.
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { DEFAULT_EMAIL_FROM, EMAIL_TIMEOUT_MS, EmailError, emailMode, sendEmail } from "../worker/email/index.js";
 import { handleOutbox } from "../worker/email/outbox.js";
 import { signInEmail } from "../worker/email/templates.js";
@@ -183,11 +183,21 @@ describe("the sign-in email", () => {
     assert.equal(email.subject, "Your boardpost sign-in link");
     assert.equal(email.tag, "sign_in");
     assert.ok(email.text.includes(`${LINK}&x="<b>`));
-    assert.match(email.text, /works once and runs out in 15 minutes/);
+    assert.match(email.text, /It works once, for the next 15 minutes:/);
+    assert.match(email.html, /The link works once, for the next 15 minutes\./);
+    assert.match(email.text, /Didn't ask for this\? Ignore this email/);
     assert.ok(email.html.includes(`${LINK}&amp;x=&quot;&lt;b&gt;`));
     assert.ok(!email.html.includes('"<b>'));
     assert.throws(() => signInEmail({ link: "http://boardpost.app/x" }));
     assert.throws(() => signInEmail({ link: "javascript:alert(1)" }));
+  });
+
+  it("shows the versioned PNG wordmark from the link's own site, with the brand as alt text", () => {
+    const email = signInEmail({ link: "https://staging.boardpost.app/auth/verify#t=abc_DEF-123" });
+    assert.match(email.html, /<img src="https:\/\/staging\.boardpost\.app\/img\/wordmark-email\.v1\.png" width="150" height="24" alt="boardpost"/);
+    assert.ok(existsSync(new URL("../public/img/wordmark-email.v1.png", import.meta.url)));
+    assert.match(email.text, /boardpost · staging\.boardpost\.app$/);
+    assert.ok(email.text.includes("https://staging.boardpost.app/auth/verify#t=abc_DEF-123"));
   });
 });
 

@@ -13,6 +13,11 @@
   ! Content-Security-Policy
   Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data:; font-src 'self' https://fonts.gstatic.com; connect-src 'self' https://cloudflareinsights.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'
 
+# The organizer sign-in page also runs the Cloudflare Turnstile check (its script and iframe).
+/signin*
+  ! Content-Security-Policy
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://static.cloudflareinsights.com https://challenges.cloudflare.com; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://cloudflareinsights.com; frame-src https://challenges.cloudflare.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'self'
+
 # Every file in /img/ is versioned (name.vN.ext) and never changes: a changed file ships as the
 # next version, and test/security-headers.test.js enforces the names and pins each file's
 # SHA-256. So browsers may keep them for a year. (One splat per pattern is all _headers allows,

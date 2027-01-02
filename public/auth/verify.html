@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <meta name="referrer" content="no-referrer" />
+    <title>Sign in · boardpost</title>
+    <!--
+      The page the emailed sign-in link opens (/auth/verify#t=<token>). Opening it uses nothing
+      up: mail scanners fetch links, and the token is in the fragment, which is never sent to the
+      server. Only pressing Sign in POSTs it (public/account/verify.js).
+    -->
+    <link rel="preload" href="/fonts/inter-latin.v1.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/fonts/fonts.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/account/account.css" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body class="auth-page">
+    <header class="auth-header">
+      <a class="auth-brand" href="/">boardpost</a>
+    </header>
+    <main id="main" class="auth-main">
+      <section class="auth-card" id="verify-card" aria-labelledby="verify-title">
+        <h1 id="verify-title" tabindex="-1">Sign in to boardpost</h1>
+        <p class="auth-lede" id="verify-text">Confirm it's you. This signs you in on this device.</p>
+        <div class="auth-banner" id="verify-banner" role="alert" hidden></div>
+        <div class="auth-row">
+          <button type="button" class="btn auth-submit" id="verify-submit">Sign in</button>
+          <a class="btn auth-submit" id="verify-new" href="/signin" hidden>Get a new link</a>
+        </div>
+        <p class="auth-fine" id="verify-fine">Didn't ask for this? Close this page. Nothing happens unless you press Sign in.</p>
+      </section>
+    </main>
+    <footer class="auth-footer">
+      <p><a href="/privacy">Privacy notice</a></p>
+    </footer>
+    <script type="module" src="/account/verify.js"></script>
+  </body>
+</html>

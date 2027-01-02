@@ -407,7 +407,6 @@ function renderEvents(events) {
   };
 
   // Overview timeline, then a serif heading and a one-line summary per month (the list is sorted).
-  const today = todayISODate();
   board.innerHTML =
     OVERVIEW_SHELL +
     legendHtml(events) +

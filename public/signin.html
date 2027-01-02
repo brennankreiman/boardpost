@@ -1,0 +1,77 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Sign in · boardpost</title>
+    <!--
+      Organizer sign-in (Phase 3, slice 1). public/account/signin.js asks for an emailed link
+      (POST /api/auth/start) behind Cloudflare Turnstile. The Turnstile script is the one
+      third-party script on the site; public/_headers allows challenges.cloudflare.com on this
+      page only.
+    -->
+    <link rel="preload" href="/fonts/inter-latin.v1.woff2" as="font" type="font/woff2" crossorigin />
+    <link rel="stylesheet" href="/fonts/fonts.css" />
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="stylesheet" href="/account/account.css" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  </head>
+  <body class="auth-page">
+    <header class="auth-header">
+      <a class="auth-brand" href="/">boardpost</a>
+    </header>
+    <main id="main" class="auth-main">
+      <section class="auth-card" id="signin-card" aria-labelledby="signin-title">
+        <h1 id="signin-title" tabindex="-1">Sign in</h1>
+        <p class="auth-lede">We'll email you a link. No password needed.</p>
+        <div class="auth-banner" id="signin-banner" role="alert" hidden></div>
+        <form id="signin-form" novalidate>
+          <div class="field-cell">
+            <label class="field" for="signin-email">
+              <span>Email</span>
+              <input id="signin-email" name="email" type="email" autocomplete="email" inputmode="email" maxlength="254" required placeholder="you@example.com" aria-describedby="signin-email-error" />
+            </label>
+            <p class="field-error" id="signin-email-error" hidden></p>
+          </div>
+          <div class="auth-check" id="signin-check"></div>
+          <button type="submit" class="btn auth-submit" id="signin-submit">Email me a sign-in link</button>
+        </form>
+        <p class="auth-fine">New here? Sign in first, then you can apply as an organizer.</p>
+      </section>
+
+      <section class="auth-card" id="check-card" aria-labelledby="check-title" hidden>
+        <div class="auth-icon" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg></div>
+        <h1 id="check-title" tabindex="-1">Check your email</h1>
+        <p class="auth-lede">If <b id="check-email"></b> can sign in, a link is on its way from <b>login@boardpost.app</b>.</p>
+        <ol class="auth-steps">
+          <li>Open the email and tap <b>Sign in</b>.</li>
+          <li>The link works once, for 15 minutes.</li>
+          <li>Nothing after a few minutes? Check spam or promotions.</li>
+        </ol>
+        <div class="auth-banner" id="check-banner" role="alert" hidden></div>
+        <div class="auth-check" id="check-check" hidden></div>
+        <div class="auth-row">
+          <button type="button" class="btn" id="check-resend" disabled>Send another link</button>
+          <button type="button" class="auth-link" id="check-change">Use a different email</button>
+        </div>
+        <p class="auth-fine" id="check-status" role="status"></p>
+        <p class="auth-fine">You can close this tab. The link signs you in wherever you open it.</p>
+      </section>
+
+      <section class="auth-card" id="signed-in-card" aria-labelledby="signed-in-title" hidden>
+        <h1 id="signed-in-title" tabindex="-1">You're signed in</h1>
+        <p class="auth-lede">Signed in as <b id="signed-in-email"></b>.</p>
+        <div class="auth-row">
+          <a class="btn auth-submit" href="/">Go to the board</a>
+        </div>
+      </section>
+    </main>
+    <footer class="auth-footer">
+      <p>We store your email only to sign you in. <a href="/privacy">Privacy notice</a></p>
+      <p>Posting one event? <a href="/">Submit it without an account</a></p>
+    </footer>
+    <script type="module" src="/account/signin.js"></script>
+  </body>
+</html>

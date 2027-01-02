@@ -1349,3 +1349,200 @@ button.overview-month:hover {
     transform: none;
   }
 }
+
+/* ---- Organizer sign-in on the board (public/account/account-menu.js) ---- */
+
+/* The account panel drops down over the board, so the header sits above main (both are z 1). */
+.site-header {
+  z-index: 2;
+}
+
+/* The account button joins "Submit an event" when signed in: a labelled pill, same size. */
+.account {
+  position: relative;
+  margin-left: var(--space-xs);
+}
+
+.account-btn {
+  max-width: 16rem;
+  background: var(--color-surface-raised);
+  color: var(--color-text);
+  border: 1px solid var(--color-text);
+}
+
+.account-btn[aria-expanded="true"] {
+  background: var(--color-text);
+  color: var(--color-bg);
+}
+
+.account-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.account-caret {
+  flex: none;
+  width: 0;
+  height: 0;
+  margin-top: 0.3rem;
+  border: 0.3rem solid transparent;
+  border-top-color: currentColor;
+}
+
+.account-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 0.5rem);
+  z-index: 20;
+  width: max-content;
+  min-width: 17rem;
+  max-width: calc(100vw - 2.5rem);
+  padding: 0.4rem;
+  background: var(--color-surface-raised);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: 0 12px 32px rgba(28, 26, 22, 0.16);
+}
+
+.account-who {
+  display: grid;
+  gap: 0.15rem;
+  padding: 0.6rem 0.75rem 0.75rem;
+  margin-bottom: 0.4rem;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.account-small {
+  color: var(--color-text-muted);
+  font-size: var(--text-2xs);
+}
+
+.account-email {
+  font-size: var(--text-xs);
+  overflow-wrap: anywhere;
+}
+
+.account-org {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.account-role {
+  padding: 0 0.35rem;
+  border-radius: 4px;
+  background: var(--color-bg-alt);
+  color: var(--color-text);
+  font: var(--weight-bold) 0.66rem/1.6 var(--font-body);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+
+.account-items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.account-item {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--control-height);
+  padding: 0 0.75rem;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--color-text);
+  font: var(--text-md) var(--font-body);
+  text-align: left;
+  cursor: pointer;
+}
+
+.account-item:hover,
+.account-item:focus-visible {
+  background: var(--color-bg-alt);
+}
+
+.account-item:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: -2px;
+}
+
+.account-item.is-quiet {
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.account-note {
+  display: flex;
+  align-items: center;
+  gap: var(--space-xs);
+  margin: 0 clamp(1.25rem, 4vw, 3.5rem) var(--space-md);
+  padding: 0.4rem 0.4rem 0.4rem 0.9rem;
+  border-radius: var(--radius-sm);
+  background: #eef6d6;
+  color: #2b3a0c;
+  font-size: var(--text-sm);
+}
+
+.account-note[hidden] {
+  display: none;
+}
+
+.account-note[data-kind="error"] {
+  background: #f7e4df;
+  color: #5a1d14;
+}
+
+.account-note span {
+  flex: 1;
+}
+
+.account-note-close {
+  min-width: var(--control-height);
+  min-height: var(--control-height);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: inherit;
+  font-size: 1.3rem;
+  cursor: pointer;
+}
+
+.account-note-close:focus-visible {
+  outline: var(--focus-ring);
+}
+
+.site-footer-min {
+  padding: 0 clamp(1.25rem, 4vw, 3.5rem) 2rem;
+  text-align: center;
+  color: var(--color-text-muted);
+  font-size: var(--text-xs);
+}
+
+.site-footer-min p {
+  margin: 0;
+}
+
+.site-footer-min a {
+  color: inherit;
+}
+
+@media (max-width: 640px) {
+  .account {
+    position: static;
+  }
+
+  .account-panel {
+    left: clamp(1.25rem, 4vw, 3.5rem);
+    right: clamp(1.25rem, 4vw, 3.5rem);
+    width: auto;
+    min-width: 0;
+    max-width: none;
+  }
+
+  .account-btn {
+    max-width: 11rem;
+  }
+}
