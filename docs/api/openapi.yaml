@@ -186,21 +186,30 @@ paths:
       tags: [auth]
       summary: Who is signed in
       description: >-
-        401 `unauthorized` without a live session (a dead cookie is cleared). When the call pushes
-        the session's idle expiry forward (at most daily), the cookie is re-sent with the new Max-Age.
-      security: [{ sessionCookie: [] }]
+        Always 200 for a normal answer: `{ user, session }` when signed in, `{ "user": null }` when
+        not (no cookie, or a dead one, which is cleared). Signed out is not an error, so signed-out
+        page loads log nothing. When the call pushes the session's idle expiry forward (at most
+        daily), the cookie is re-sent with the new Max-Age. 503 `sign_in_unavailable` when the
+        database isn't configured; the cookie is then left alone.
+      security: [{ sessionCookie: [] }, {}]
       responses:
         "200":
-          description: The signed-in user.
+          description: The signed-in user, or `user` null when signed out.
           content:
             application/json:
               schema:
                 type: object
+                required: [user]
                 properties:
-                  user: { type: object, properties: { id: { type: string }, email: { type: string } } }
-                  session: { type: object, properties: { expiresAt: { type: string, format: date-time } } }
-        "401": { $ref: "#/components/responses/Error" }
+                  user:
+                    type: [object, "null"]
+                    properties: { id: { type: string }, email: { type: string } }
+                  session:
+                    description: Present only when signed in.
+                    type: object
+                    properties: { expiresAt: { type: string, format: date-time } }
         "405": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
 
   /api/events:
     get:

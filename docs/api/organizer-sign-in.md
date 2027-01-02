@@ -33,7 +33,7 @@ Everything fails closed. Without its keys, sign-in is refused with a clear error
 | `POST /api/auth/verify` | `{ token }`. Uses the link up and sets the `__Host-bp_session` cookie. |
 | `POST /api/auth/logout` | Ends this browser's session and clears the cookie (204). |
 | `POST /api/auth/logout-all` | Ends all of the signed-in user's sessions, on every device, and clears the cookie (204). Signed out, it ends nothing and still answers 204. |
-| `GET /api/me` | The signed-in user, or 401. |
+| `GET /api/me` | `{ user, session }` when signed in, or 200 `{ "user": null }` when signed out (a dead cookie is cleared). |
 
 - The link's token is in the URL fragment (`#t=`). Browsers never send the fragment to the server, so it doesn't appear in request logs.
 - Opening the link shows the confirm page. Only its POST uses the token up, so a mail scanner that fetches the link spends nothing.

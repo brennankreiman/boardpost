@@ -8,7 +8,7 @@
  *   POST /api/auth/verify   { token } → 200 and the session cookie
  *   POST /api/auth/logout   → 204; ends this browser's session
  *   POST /api/auth/logout-all → 204; ends every session of the signed-in user, on every device
- *   GET  /api/me            the signed-in user, or 401
+ *   GET  /api/me            { user } when signed in, or 200 { user: null } when signed out
  *
  * Every response is private (no-store, noindex) and carries no CORS headers. Every POST must be same-origin
  * (worker/admin/same-origin.js) and declare a JSON body (415 otherwise): with SameSite=Lax on the
@@ -198,12 +198,19 @@ async function logoutAll(request, { env, now }) {
   return response;
 }
 
+// Signed out is an ordinary answer here, not an error: every page asks on load, and a 401 would
+// log a console error on each signed-out visit. A dead cookie is still cleared. Without D1 the
+// answer is 503 and the cookie is left alone, so an outage never signs anyone out.
 async function me(request, { env, now }) {
+  if (!env?.DB) {
+    console.error(JSON.stringify({ message: "D1 binding DB is not configured" }));
+    return jsonError(503, "sign_in_unavailable", UNAVAILABLE);
+  }
   const token = readSessionCookie(request);
   const hadCookie = (request.headers.get("Cookie") ?? "").includes("__Host-bp_session=");
-  const current = token && env?.DB ? await readSession(env.DB, token, { now }) : null;
+  const current = token ? await readSession(env.DB, token, { now }) : null;
   if (!current) {
-    const response = jsonError(401, "unauthorized", "Not signed in.");
+    const response = Response.json({ user: null });
     if (hadCookie) response.headers.append("Set-Cookie", clearSessionCookie());
     return response;
   }
