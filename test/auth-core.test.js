@@ -146,23 +146,45 @@ describe("auth: tokens and ids", () => {
 });
 
 describe("auth: email and IP prefix", () => {
-  it("normalizeEmail trims and lowercases, and refuses what can't be an address", () => {
+  it("normalizeEmail trims and lowercases, and refuses what can't be a plain address", () => {
     assert.equal(normalizeEmail("  Rider@Example.COM "), "rider@example.com");
     assert.equal(normalizeEmail("a.b+c@sub.example.org"), "a.b+c@sub.example.org");
-    for (const bad of [null, 7, "", "rider", "@example.com", "rider@", "rider@example", "a b@example.com", "a@@example.com", "a@exa mple.com", "a\u0000@example.com", `${"a".repeat(250)}@x.io`]) {
-      assert.equal(normalizeEmail(bad), null, String(bad));
+    assert.equal(normalizeEmail("josé@exämple.de"), "josé@exämple.de");
+    for (const bad of [
+      null, 7, "", "rider", "@example.com", "rider@", "rider@example", "a b@example.com", "a@@example.com", "a@b@example.com",
+      "a@exa mple.com", "a\u0000@example.com", `${"a".repeat(250)}@x.io`,
+      "a@b..c", "a@.b.c", "a@b.c.", ".a@b.c", "a.@b.c", "a..b@c.de", // empty dot-separated parts
+      "a@b.c\u200b", "a\u200d@b.c", "a@b\u2060.c", "a\u00a0b@c.de", // invisible and separator characters
+      "<a@b.c>", "a@b.c>", "\"a\"@b.c", "a,b@c.de", "a;b@c.de", "a:b@c.de", "a(b)@c.de", "a[b]@c.de", "a\\b@c.de",
+      "a@b.c\r\nBcc: x@y.z",
+    ]) {
+      assert.equal(normalizeEmail(bad), null, JSON.stringify(bad));
     }
   });
 
-  it("ipPrefix keeps an IPv4 address and cuts IPv6 to its /64", () => {
-    assert.equal(ipPrefix("203.0.113.7"), "203.0.113.7");
-    assert.equal(ipPrefix("2001:db8:0:1:aaaa:bbbb:cccc:dddd"), "2001:db8:0:1::/64");
-    assert.equal(ipPrefix("2001:0DB8:0000:0001:0:0:0:1"), "2001:db8:0:1::/64");
-    assert.equal(ipPrefix("2001:db8::1"), "2001:db8:0:0::/64");
-    assert.equal(ipPrefix("2001:db8:0:1::"), "2001:db8:0:1::/64");
-    assert.equal(ipPrefix("::1"), "0:0:0:0::/64");
-    assert.equal(ipPrefix("::ffff:203.0.113.7"), "0:0:0:0::/64");
-    for (const bad of [null, "", "999.0.0.1", "1.2.3", "2001:db8:::1", "2001::db8::1", "1:2:3:4:5:6:7:8:9", "1:2:3:4:5:6:7", "g::1", "localhost"]) {
+  it("ipPrefix keeps an IPv4 address, maps ::ffff:a.b.c.d to it, and cuts other IPv6 to its /64", () => {
+    const cases = {
+      "203.0.113.7": "203.0.113.7",
+      "0.0.0.0": "0.0.0.0",
+      "255.255.255.255": "255.255.255.255",
+      " 198.51.100.2 ": "198.51.100.2",
+      "::ffff:203.0.113.7": "203.0.113.7",
+      "::FFFF:cb00:7107": "203.0.113.7",
+      "0:0:0:0:0:ffff:203.0.113.7": "203.0.113.7",
+      "2001:db8:0:1:aaaa:bbbb:cccc:dddd": "2001:db8:0:1::/64",
+      "2001:0DB8:0000:0001:0:0:0:1": "2001:db8:0:1::/64",
+      "2001:db8::1": "2001:db8:0:0::/64",
+      "2001:db8:0:1::": "2001:db8:0:1::/64",
+      "1:2:3:4:5:6:1.2.3.4": "1:2:3:4::/64",
+      "::1": "0:0:0:0::/64",
+      "::": "0:0:0:0::/64",
+    };
+    for (const [ip, prefix] of Object.entries(cases)) assert.equal(ipPrefix(ip), prefix, ip);
+    for (const bad of [
+      null, "", "localhost", "1.2.3", "1.2.3.4.5", "256.0.0.1", "1.256.0.0", "999.999.999.999", "01.2.3.4", "1.2.3.04", "1..2.3", "55555", "-1.2.3.4",
+      "2001:db8:::1", "2001::db8::1", "1:2:3:4:5:6:7:8:9", "1:2:3:4:5:6:7", "1:2:3:4:5:6:7:", ":1:2:3:4:5:6:7", "g::1", "12345::1",
+      "1:2:3:4::5:6:7:8", "::1:2:3:4:5:6:7:8", "::ffff:999.1.1.1", "::ffff:1.2.3", "1:2:3:4:5:6:7:1.2.3.4", "1.2.3.4::1",
+    ]) {
       assert.equal(ipPrefix(bad), null, String(bad));
     }
   });
@@ -309,6 +331,30 @@ describe("auth: sessions", { skip }, () => {
     assert.equal(last.session.expiresAt, at(SESSION_ABSOLUTE_MS).toISOString());
     assert.ok(await readSession(d1, token, { now: at(SESSION_ABSOLUTE_MS - 1) }));
     assert.equal(await readSession(d1, token, { now: at(SESSION_ABSOLUTE_MS) }), null);
+  });
+
+  it("a sign out between the read and the daily touch: null, and the session stays signed out", async () => {
+    const { d1, token } = await signedIn();
+    const racing = Object.create(d1);
+    racing.prepare = (sql) => {
+      const stmt = d1.prepare(sql);
+      if (!sql.startsWith("UPDATE sessions SET last_seen_at")) return stmt;
+      return {
+        bind: (...values) => {
+          const bound = stmt.bind(...values);
+          return {
+            run: async () => {
+              d1.sqlite.exec(`UPDATE sessions SET revoked_at = '${at(SESSION_TOUCH_MS).toISOString()}'`);
+              return bound.run();
+            },
+          };
+        },
+      };
+    };
+    assert.equal(await readSession(racing, token, { now: at(SESSION_TOUCH_MS) }), null);
+    const [stored] = rows(d1, "sessions");
+    assert.deepEqual([stored.last_seen_at, stored.expires_at], [T0.toISOString(), at(SESSION_IDLE_MS).toISOString()], "the touch didn't land");
+    assert.ok(stored.revoked_at);
   });
 
   it("the absolute expiry holds even if a row's idle expiry were past it", async () => {
