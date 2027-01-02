@@ -461,10 +461,10 @@ describe("auth: hourly limits", { skip }, () => {
     await assert.rejects(countAttempt(d1, "nope", "x", { now: T0 }), /Unknown auth limit/);
   });
 
-  it("the limits are 5 links per email, 20 per IP, 10 failed verifies per IP, per hour", () => {
+  it("the limits: 5 links per email, 20 per IP, 10 failed verifies per IP an hour; 5 applications per user a day", () => {
     assert.deepEqual(
       Object.fromEntries(Object.entries(AUTH_LIMITS).map(([name, rule]) => [name, [rule.limit, rule.windowMs]])),
-      { link_email: [5, 3600000], link_ip: [20, 3600000], verify_fail_ip: [10, 3600000] }
+      { link_email: [5, 3600000], link_ip: [20, 3600000], verify_fail_ip: [10, 3600000], apply_user: [5, 86400000] }
     );
   });
 });

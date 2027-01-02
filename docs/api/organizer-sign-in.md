@@ -33,7 +33,9 @@ Everything fails closed. Without its keys, sign-in is refused with a clear error
 | `POST /api/auth/verify` | `{ token }`. Uses the link up and sets the `__Host-bp_session` cookie. |
 | `POST /api/auth/logout` | Ends this browser's session and clears the cookie (204). |
 | `POST /api/auth/logout-all` | Ends all of the signed-in user's sessions, on every device, and clears the cookie (204). Signed out, it ends nothing and still answers 204. |
-| `GET /api/me` | `{ user, session }` when signed in, or 200 `{ "user": null }` when signed out (a dead cookie is cleared). |
+| `GET /api/me` | `{ user, session, org }` when signed in, or 200 `{ "user": null }` when signed out (a dead cookie is cleared). `org` is null before applying, else `{ id, name, solo, role, status }`. |
+| `GET /api/org` | The signed-in user's org application and where it stands, or `{ "org": null }`. The admin's reason shows for rejected and suspended orgs. |
+| `POST /api/org/apply` | The apply form (slice 2). Creates the org with the user as owner (201), or re-applies after a rejection on the same org (200). 409 `already_member` while applied, approved or suspended. Turnstile action `apply`. |
 
 - The link's token is in the URL fragment (`#t=`). Browsers never send the fragment to the server, so it doesn't appear in request logs.
 - Opening the link shows the confirm page. Only its POST uses the token up, so a mail scanner that fetches the link spends nothing.
@@ -63,4 +65,5 @@ Everything fails closed. Without its keys, sign-in is refused with a clear error
   - 20 per IP prefix;
   - 10 failed link uses per IP prefix.
   These also stop anyone from using up the daily cap.
+- **Applications:** 5 per user per UTC day, also in D1. A form with mistakes doesn't count.
 - **Links** work once and run out after 15 minutes. **Sessions** end after 30 days unused, or 90 days after sign-in.

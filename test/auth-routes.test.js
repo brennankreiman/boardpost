@@ -364,13 +364,14 @@ describe("POST /api/auth/logout and GET /api/me", { skip }, () => {
     assert.deepEqual([other.body, other.cookie], [{ user: null }, null], "another cookie only: nothing to clear");
   });
 
-  it("/api/me signed in: { user, session }; never 401; POST is 405", async (t) => {
+  it("/api/me signed in: { user, session, org }; never 401; POST is 405", async (t) => {
     quiet(t);
     const env = stagingEnv();
     const { session } = await signIn(env);
     const me = await call(env, get("/api/me", { Cookie: `${SESSION_COOKIE}=${session}` }));
     assert.equal(me.res.status, 200);
-    assert.deepEqual(Object.keys(me.body).sort(), ["session", "user"]);
+    assert.deepEqual(Object.keys(me.body).sort(), ["org", "session", "user"]);
+    assert.equal(me.body.org, null, "no org before applying");
     assert.equal(me.body.user.email, "rider@example.com");
     const wrong = await call(env, post("/api/me", {}));
     assert.deepEqual([wrong.res.status, wrong.res.headers.get("Allow")], [405, "GET, HEAD"]);

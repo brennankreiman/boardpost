@@ -8,7 +8,10 @@
  *   POST /api/auth/verify   { token } → 200 and the session cookie
  *   POST /api/auth/logout   → 204; ends this browser's session
  *   POST /api/auth/logout-all → 204; ends every session of the signed-in user, on every device
- *   GET  /api/me            { user } when signed in, or 200 { user: null } when signed out
+ *   GET  /api/me            { user, session, org } when signed in, or 200 { user: null } when signed out
+ *
+ * The signed-in organizer's own org (GET /api/org, POST /api/org/apply) is worker/orgs/routes.js,
+ * served through here so it gets the same gate.
  *
  * Every response is private (no-store, noindex) and carries no CORS headers. Every POST must be same-origin
  * (worker/admin/same-origin.js) and declare a JSON body (415 otherwise): with SameSite=Lax on the
@@ -20,17 +23,18 @@
  */
 
 import { isJsonRequest, isSameOriginRequest } from "../admin/same-origin.js";
-import { readLimitedBody } from "../body.js";
 import { EmailError, sendEmail } from "../email/index.js";
 import { signInEmail } from "../email/templates.js";
 import { attemptCount, countAttempt } from "./attempts.js";
 import { turnstileConfig } from "./config.js";
 import { clearSessionCookie, readSessionCookie, sessionCookie } from "./cookies.js";
+import { burstLimited, jsonError, methodNotAllowed, readJson, tooMany } from "./http.js";
 import { normalizeEmail, requestIpPrefix } from "./identity.js";
 import { createMagicLink } from "./magic-link.js";
 import { readSession, revokeSession, revokeUserSessions } from "./sessions.js";
 import { verifyTurnstile } from "./turnstile.js";
 import { completeSignIn } from "./users.js";
+import { APPLY_PATH, findUserOrg, isOrgApiPath, orgApply, orgRead, orgSummary, orgUnavailable } from "../orgs/index.js";
 
 export const AUTH_API_PREFIX = "/api/auth/";
 export const MAX_AUTH_BODY_BYTES = 4 * 1024;
@@ -41,9 +45,9 @@ const CHECK_EMAIL = "If that address can sign in, we've emailed it a link. It wo
 const UNAVAILABLE = "Sign-in isn't available right now. Try again later.";
 const BAD_LINK = "This link has expired or was already used. Request a new one.";
 
-/** True for the paths these routes answer. */
+/** True for the paths these routes answer: sign-in, /api/me, and the organizer's own org. */
 export function isAuthApiPath(pathname) {
-  return pathname === "/api/me" || pathname.startsWith(AUTH_API_PREFIX);
+  return pathname === "/api/me" || pathname.startsWith(AUTH_API_PREFIX) || isOrgApiPath(pathname);
 }
 
 /**
@@ -74,11 +78,16 @@ async function route(request, pathname, context) {
     if (!read) return methodNotAllowed("GET, HEAD");
     return me(request, context);
   }
+  if (pathname === "/api/org") {
+    if (!read) return methodNotAllowed("GET, HEAD");
+    return orgRead(request, context);
+  }
   const post = {
     "/api/auth/start": start,
     "/api/auth/verify": verify,
     "/api/auth/logout": logout,
     "/api/auth/logout-all": logoutAll,
+    [APPLY_PATH]: orgApply,
   }[pathname];
   if (!post) return jsonError(404, "not_found", "Not found.");
   if (request.method !== "POST") return methodNotAllowed("POST");
@@ -86,7 +95,7 @@ async function route(request, pathname, context) {
   if (!isJsonRequest(request)) return jsonError(415, "unsupported_media_type", "Send the body as application/json.");
   if (!context.env?.DB) {
     console.error(JSON.stringify({ message: "D1 binding DB is not configured" }));
-    return jsonError(503, "sign_in_unavailable", UNAVAILABLE);
+    return pathname === APPLY_PATH ? orgUnavailable() : jsonError(503, "sign_in_unavailable", UNAVAILABLE);
   }
   return post(request, context);
 }
@@ -102,7 +111,7 @@ function config({ env }) {
 
 async function start(request, context) {
   const { env, now, fetch, ipPrefix } = context;
-  const body = await readJson(request);
+  const body = await readJson(request, MAX_AUTH_BODY_BYTES);
   if (body.error) return body.error;
   const email = normalizeEmail(body.value.email);
   if (!email) return jsonError(400, "invalid_email", "Enter a valid email address.");
@@ -154,7 +163,7 @@ async function verify(request, context) {
   const burst = await burstLimited(env, ipPrefix);
   if (burst) return burst;
 
-  const body = await readJson(request);
+  const body = await readJson(request, MAX_AUTH_BODY_BYTES);
   if (body.error) return body.error;
   const result = await completeSignIn(env.DB, body.value.token, {
     ipPrefix,
@@ -214,52 +223,14 @@ async function me(request, { env, now }) {
     if (hadCookie) response.headers.append("Set-Cookie", clearSessionCookie());
     return response;
   }
-  const response = Response.json({ user: current.user, session: { expiresAt: current.session.expiresAt } });
+  const org = orgSummary(await findUserOrg(env.DB, current.user.id));
+  const response = Response.json({ user: current.user, session: { expiresAt: current.session.expiresAt }, org });
   if (current.refreshed) response.headers.append("Set-Cookie", sessionCookie(token, current.session.expiresAt, { now }));
   return response;
 }
 
-// Per-minute burst limit on the IP prefix (the Workers rate-limit binding). Without the binding
-// (tests, local dev without it) only the hourly D1 limits apply.
-async function burstLimited(env, ipPrefix) {
-  const limiter = env?.AUTH_RATE_LIMITER;
-  if (!limiter?.limit) return null;
-  const { success } = await limiter.limit({ key: ipPrefix ?? "unknown" });
-  return success ? null : tooMany(60);
-}
-
-async function readJson(request) {
-  let text;
-  try {
-    text = await readLimitedBody(request, MAX_AUTH_BODY_BYTES);
-  } catch (err) {
-    if (err?.code === "too_large") return { error: jsonError(413, "too_large", "The request is too large.") };
-    throw err;
-  }
-  let value;
-  try {
-    value = JSON.parse(text);
-  } catch {
-    return { error: jsonError(400, "invalid_body", "The body must be JSON.") };
-  }
-  if (!value || typeof value !== "object" || Array.isArray(value)) return { error: jsonError(400, "invalid_body", "The body must be a JSON object.") };
-  return { value };
-}
-
 function checkEmail() {
   return Response.json({ status: "sent", message: CHECK_EMAIL }, { status: 202 });
-}
-
-function tooMany(retryAfterSeconds) {
-  return jsonError(429, "rate_limited", "Too many tries. Wait a little and try again.", { "Retry-After": String(retryAfterSeconds) });
-}
-
-function methodNotAllowed(allow) {
-  return jsonError(405, "method_not_allowed", `Use ${allow.split(", ")[0]}.`, { Allow: allow });
-}
-
-function jsonError(status, code, message, headers = {}) {
-  return Response.json({ error: { code, message } }, { status, headers });
 }
 
 /** No caching, no indexing: these answers are per person. (No route here sets CORS headers.) */
