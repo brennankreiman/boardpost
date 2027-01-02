@@ -77,7 +77,7 @@ async function onPanelClick(e) {
   for (const el of panel.querySelectorAll("[data-account]")) el.disabled = true;
   item.setAttribute("aria-busy", "true");
   const result = everywhere ? await authApi.logoutAll() : await authApi.logout();
-  if (result.ok || result.status === 401) {
+  if (result.ok) {
     showSignedOut();
     say(everywhere ? "You're signed out on all devices." : "You're signed out.");
     document.getElementById("open-form")?.focus();
