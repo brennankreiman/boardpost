@@ -228,7 +228,11 @@ describe("round trip: form → POST /api/submissions → D1 → issue and GET /a
     const env2 = { ...env, DB: DB2 };
     const down = async () => new Response("down", { status: 502 });
     assert.equal((await handleSubmission(request(), env2, { githubFetch: down })).status, 201);
-    const result = await retryGithubIssues(env2, { githubFetch: ok, now: new Date(Date.now() + 11 * 60 * 1000) });
+    // "11 minutes later" from the row's own created_at (SQLite's real clock), not Date.now(), which
+    // another test in this file may have fixed: once the real date passed that fixed date, a
+    // Date.now()-based cutoff fell before created_at and the retry skipped the row.
+    const createdAt = await DB2.prepare("SELECT created_at FROM events").first("created_at");
+    const result = await retryGithubIssues(env2, { githubFetch: ok, now: new Date(Date.parse(createdAt) + 11 * 60 * 1000) });
     assert.deepEqual(result, { attempted: 1, created: 1, failed: 0 });
     const retried = issueJson(issues.pop());
 
