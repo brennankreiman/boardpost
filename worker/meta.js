@@ -180,12 +180,13 @@ export async function handleBoardPage(request, env) {
   return new Response(rewritten, { status: 200, headers });
 }
 
-/** GET /robots.txt: the production host is crawlable (not the admin area) and lists its sitemap; others are not. */
+/** GET /robots.txt: the production host is crawlable and lists its sitemap; others are not.
+ * The admin area is not listed (that would advertise it): its responses are X-Robots-Tag: noindex. */
 export function handleRobots(request) {
   const url = new URL(request.url);
   const body =
     url.hostname === PRODUCTION_HOST
-      ? `User-agent: *\nAllow: /\nDisallow: /admin\nDisallow: /api/admin/\n\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`
+      ? `User-agent: *\nAllow: /\n\nSitemap: ${SITE_ORIGIN}/sitemap.xml\n`
       : "User-agent: *\nDisallow: /\n";
   return new Response(request.method === "HEAD" ? null : body, {
     headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "public, max-age=3600" },

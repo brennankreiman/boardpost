@@ -1,6 +1,9 @@
 import { beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { parseJsonc } from "./helpers/jsonc.js";
 import {
+  CERTS_TIMEOUT_MS,
   KEY_CACHE_TTL_MS,
   LEEWAY_SECONDS,
   REFETCH_MIN_MS,
@@ -523,6 +526,58 @@ describe("admin hardening", () => {
       else assert.ok(res.status === 404 || assets.calls.includes(path), p);
     }
     assert.deepEqual(reached, ["/api/admin/whoami", "/api/admin/whoami/", "/admin"]);
+  });
+});
+
+describe("admin follow-ups: certs timeout, CORS stripping, config privacy", () => {
+  it("the certs fetch is aborted after 5 s, and an abort is 'unavailable'", async (t) => {
+    assert.equal(CERTS_TIMEOUT_MS, 5000);
+    const controller = new AbortController();
+    const timeout = t.mock.method(AbortSignal, "timeout", () => controller.signal);
+    let seen;
+    const hanging = {
+      now: () => clock.ms,
+      fetch: (url, init) =>
+        new Promise((_, reject) => {
+          seen = init?.signal;
+          init.signal.addEventListener("abort", () => reject(new DOMException("The operation timed out.", "TimeoutError")));
+        }),
+    };
+    const pending = verifyAccess(request("/admin", await sign(key1)), env(), hanging);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.deepEqual(timeout.mock.calls.map((c) => c.arguments), [[5000]]);
+    assert.equal(seen, controller.signal, "the timeout signal is passed to fetch");
+    controller.abort();
+    await rejects(pending, "unavailable", /certs/);
+  });
+
+  it("strips Access-Control-* headers from admin responses (even if an asset had them)", async (t) => {
+    t.mock.method(console, "log", () => {});
+    const corsAssets = {
+      fetch: async () =>
+        new Response("<!doctype html>", {
+          headers: {
+            "Content-Type": "text/html",
+            "Access-Control-Allow-Origin": "*",
+            "Access-Control-Allow-Credentials": "true",
+            "Access-Control-Allow-Methods": "POST",
+          },
+        }),
+    };
+    const res = await handleAdmin(request("/admin", await sign(key1)), env({ ASSETS: corsAssets }), opts(certsServer(key1)));
+    assert.equal(res.status, 200);
+    for (const name of res.headers.keys()) assert.ok(!name.startsWith("access-control-"), name);
+  });
+
+  it("ADMIN_EMAILS is never a var or a required secret in wrangler.jsonc, and no var holds an email", () => {
+    const config = parseJsonc(readFileSync(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
+    for (const [name, scope] of [["top level", config], ...Object.entries(config.env).map(([n, e]) => [n, e])]) {
+      assert.ok(!("ADMIN_EMAILS" in (scope.vars ?? {})), `${name}: ADMIN_EMAILS must be a secret, not a var`);
+      assert.ok(!(scope.secrets?.required ?? []).includes("ADMIN_EMAILS"), `${name}: ADMIN_EMAILS is optional`);
+      for (const [key, value] of Object.entries(scope.vars ?? {})) {
+        assert.doesNotMatch(String(value), /[^\s@,]+@[^\s@,]+\.[a-z]/i, `${name}.vars.${key} looks like an email`);
+      }
+    }
   });
 });
 
