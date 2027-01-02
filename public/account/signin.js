@@ -8,15 +8,17 @@ import { authApi } from "./auth-api.js";
 import {
   NEXT_KEY,
   RESEND_COOLDOWN_SECONDS,
+  TURNSTILE_ACTION,
   countdownText,
   looksLikeEmail,
+  meState,
   safeNext,
+  signedInUser,
   startFailure,
   storedNext,
 } from "./auth-view.js";
 
 const TURNSTILE_SRC = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
-const TURNSTILE_ACTION = "sign_in";
 
 const $ = (id) => document.getElementById(id);
 const signinCard = $("signin-card");
@@ -128,11 +130,13 @@ function resetCheck() {
 
 async function start() {
   const me = await authApi.me();
-  if (me.ok && me.data?.user) {
-    $("signed-in-email").textContent = me.data.user.email;
+  const user = signedInUser(me);
+  if (user) {
+    $("signed-in-email").textContent = user.email;
     show($("signed-in-card"));
     return;
   }
+  if (meState(me) === "unknown" && me.error?.code === "sign_in_unavailable") return unavailable();
   const config = await authApi.config();
   if (!config.ok || !config.data?.turnstileSiteKey) return unavailable(startFailure(config).banner);
   siteKey = config.data.turnstileSiteKey;

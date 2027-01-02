@@ -10,7 +10,7 @@
  */
 
 import { authApi } from "./auth-api.js";
-import { SIGNED_IN_NOTE_KEY, accountLabel, accountPanelHtml, escapeHtml, organizerFooterHtml } from "./auth-view.js";
+import { SIGNED_IN_NOTE_KEY, accountLabel, accountPanelHtml, escapeHtml, meState, organizerFooterHtml } from "./auth-view.js";
 
 const actions = document.querySelector(".header-actions");
 const footerLine = document.getElementById("organizer-footer");
@@ -105,7 +105,10 @@ note?.addEventListener("click", (e) => {
 
 async function start() {
   const me = await authApi.me();
-  if (!me.ok || !me.data?.user) return showSignedOut();
+  const state = meState(me);
+  // Can't tell (503, offline): leave the page as served, with the plain footer links.
+  if (state === "unknown") return;
+  if (state === "out") return showSignedOut();
   showSignedIn(me.data);
   let justSignedIn = null;
   try {

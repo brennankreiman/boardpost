@@ -9,6 +9,25 @@ export const RESEND_COOLDOWN_SECONDS = 60;
 export const NEXT_TTL_MS = 30 * 60 * 1000;
 export const NEXT_KEY = "bp-signin-next";
 export const SIGNED_IN_NOTE_KEY = "bp-signed-in-note";
+// Must equal the server's TURNSTILE_ACTION (worker/auth/routes.js); a test ties the two.
+export const TURNSTILE_ACTION = "sign_in";
+
+/**
+ * What GET /api/me says: "in", "out" or "unknown". Signed out is 200 {user: null} (older
+ * servers answered 401, which also counts). A 503, a network failure or anything else means we
+ * can't tell, which is not the same as signed out.
+ */
+export function meState(result) {
+  if (signedInUser(result)) return "in";
+  if ((result?.ok && result.data?.user === null) || result?.status === 401) return "out";
+  return "unknown";
+}
+
+/** The signed-in user from GET /api/me, or null. */
+export function signedInUser(result) {
+  const user = result?.ok ? result.data?.user : null;
+  return user && typeof user.email === "string" ? user : null;
+}
 
 export function escapeHtml(value) {
   return String(value ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);

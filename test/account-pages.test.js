@@ -7,6 +7,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   NEXT_TTL_MS,
+  TURNSTILE_ACTION,
   accountLabel,
   accountPanelHtml,
   countdownText,
@@ -15,12 +16,17 @@ import {
   organizerFooterHtml,
   readNext,
   safeNext,
+  meState,
+  signedInUser,
   startFailure,
   storedNext,
   tokenFromHash,
   verifyFailure,
 } from "../public/account/auth-view.js";
 import { authApi, authFetch } from "../public/account/auth-api.js";
+import { TURNSTILE_ACTION as SERVER_TURNSTILE_ACTION } from "../worker/auth/routes.js";
+import { SESSION_RETENTION_DAYS } from "../worker/auth/prune.js";
+import { MAGIC_LINK_TTL_MS } from "../worker/auth/magic-link.js";
 
 const publicDir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "public");
 const read = (file) => readFileSync(path.join(publicDir, file), "utf8");
@@ -106,6 +112,35 @@ describe("auth-view rules", () => {
     assert.equal(escapeHtml(`<&"'>`), "&lt;&amp;&quot;&#39;&gt;");
   });
 
+  it("signedInUser only returns a user GET /api/me actually sent", () => {
+    const user = { id: "u1", email: "a@b.co" };
+    assert.deepEqual(signedInUser({ ok: true, status: 200, data: { user, session: {} } }), user);
+    assert.equal(signedInUser({ ok: true, status: 200, data: { user: null } }), null);
+    assert.equal(signedInUser({ ok: false, status: 401, error: { code: "unauthorized" } }), null);
+    assert.equal(signedInUser({ ok: false, status: 0, error: { code: "network" } }), null);
+    assert.equal(signedInUser({ ok: true, status: 200, data: { user: { id: "u1" } } }), null);
+    assert.equal(signedInUser({ ok: true, status: 200, data: null }), null);
+  });
+
+  it("meState: 200 {user: null} and 401 are signed out; a 503 or offline is can't-tell, not signed out", () => {
+    assert.equal(meState({ ok: true, status: 200, data: { user: { id: "u1", email: "a@b.co" }, session: {} } }), "in");
+    assert.equal(meState({ ok: true, status: 200, data: { user: null } }), "out");
+    assert.equal(meState({ ok: false, status: 401, error: { code: "unauthorized" } }), "out");
+    assert.equal(meState({ ok: false, status: 503, error: { code: "sign_in_unavailable" } }), "unknown");
+    assert.equal(meState({ ok: false, status: 0, error: { code: "network" } }), "unknown");
+    assert.equal(meState({ ok: true, status: 200, data: {} }), "unknown");
+    assert.match(read("account/account-menu.js"), /meState\(me\)/);
+    assert.match(read("account/signin.js"), /meState\(me\) === "unknown" && me\.error\?\.code === "sign_in_unavailable"/);
+  });
+
+  it("the Turnstile widget's action is the one the server checks", () => {
+    assert.equal(TURNSTILE_ACTION, SERVER_TURNSTILE_ACTION);
+    const js = read("account/signin.js");
+    assert.match(js, /\bTURNSTILE_ACTION,[\s\S]*?\} from "\.\/auth-view\.js"/, "imported from auth-view.js");
+    assert.match(js, /turnstile\.render\([^)]*\{[\s\S]*?\baction: TURNSTILE_ACTION,/, "passed to turnstile.render");
+    assert.doesNotMatch(js, /const TURNSTILE_ACTION\b/, "no second copy");
+  });
+
   it("the organizer footer line links back to the current page", () => {
     assert.equal(organizerFooterHtml("/"), 'Organizers: <a href="/signin">Sign in</a> · <a href="/signin">Apply</a> · <a href="/privacy">Privacy notice</a>');
     assert.match(organizerFooterHtml("/?event=evt-1"), /href="\/signin\?next=%2F%3Fevent%3Devt-1">Sign in</);
@@ -182,8 +217,16 @@ describe("the confirm page (/auth/verify)", () => {
           textContent: "",
           listeners,
           addEventListener: (type, fn) => (listeners[type] = fn),
-          setAttribute() {},
-          removeAttribute() {},
+          attrs: new Map(),
+          setAttribute(name, value) {
+            this.attrs.set(name, String(value));
+          },
+          removeAttribute(name) {
+            this.attrs.delete(name);
+          },
+          hasAttribute(name) {
+            return this.attrs.has(name);
+          },
           focus() {},
         });
       }
@@ -196,10 +239,11 @@ describe("the confirm page (/auth/verify)", () => {
     const history = { replaceState: (_s, _t, url) => ((location.hash = ""), replaced.push(`history:${url}`)) };
     const saved = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch };
     globalThis.document = { getElementById: el };
-    globalThis.window = { location, history, localStorage: store, sessionStorage: store };
+    const windowListeners = {};
+    globalThis.window = { location, history, localStorage: store, sessionStorage: store, addEventListener: (type, fn) => (windowListeners[type] = fn) };
     globalThis.fetch = fetchImpl;
     await import(`../public/account/verify.js?case=${Math.random()}`);
-    return { el, replaced, storage, restore: () => Object.assign(globalThis, saved) };
+    return { el, replaced, storage, location, windowListeners, restore: () => Object.assign(globalThis, saved) };
   }
 
   it("reads #t=, strips it from the address bar, and POSTs only when Sign in is pressed", async (t) => {
@@ -233,6 +277,46 @@ describe("the confirm page (/auth/verify)", () => {
     assert.equal(page.el("verify-new").hidden, false);
   });
 
+  it("the destination goes through readNext and safeNext: off-site or stale ones fall back to the board", async () => {
+    const ok = async () => new Response(JSON.stringify({ user: { id: "u1", email: "a@b.co" }, session: {} }), { status: 200 });
+    for (const stored of [
+      JSON.stringify({ path: "//evil.example/x", at: Date.now() }),
+      JSON.stringify({ path: "https://evil.example/", at: Date.now() }),
+      JSON.stringify({ path: "/signin", at: Date.now() }),
+      JSON.stringify({ path: "/?event=evt-1", at: Date.now() - NEXT_TTL_MS - 1000 }),
+      "not json",
+    ]) {
+      const page = await loadVerify(`#t=${TOKEN}`, ok);
+      page.storage.set("bp-signin-next", stored);
+      await page.el("verify-submit").listeners.click();
+      page.restore();
+      assert.deepEqual(page.replaced.slice(1), ["/"], stored);
+    }
+  });
+
+  it("a link pasted into the open tab is read and stripped too, and Sign in then uses it", async (t) => {
+    const calls = [];
+    const fetchImpl = async (url, init) => {
+      calls.push(JSON.parse(init.body));
+      return new Response(JSON.stringify({ user: { id: "u1", email: "a@b.co" }, session: {} }), { status: 200 });
+    };
+    const page = await loadVerify("", fetchImpl);
+    t.after(page.restore);
+    assert.equal(page.el("verify-title").textContent, "This link isn't complete");
+    assert.equal(page.el("verify-submit").hidden, true);
+
+    page.location.hash = `#t=${TOKEN}`;
+    page.windowListeners.hashchange();
+    assert.equal(page.location.hash, "", "token taken out of the address bar");
+    assert.deepEqual(page.replaced, ["history:/auth/verify"]);
+    assert.equal(page.el("verify-submit").hidden, false);
+    assert.equal(page.el("verify-new").hidden, true);
+    assert.equal(calls.length, 0, "still nothing sent until Sign in");
+
+    await page.el("verify-submit").listeners.click();
+    assert.deepEqual(calls, [{ token: TOKEN }]);
+  });
+
   it("a link without a token says so and offers a new one, with no request", async (t) => {
     let called = false;
     const page = await loadVerify("", async () => {
@@ -255,6 +339,14 @@ describe("sign-in pages", () => {
     assert.match(verify, /<script type="module" src="\/account\/verify\.js"><\/script>/);
     assert.match(verify, /<meta name="referrer" content="no-referrer" \/>/);
     assert.doesNotMatch(read("privacy.html"), /<script/);
+  });
+
+  it("the privacy notice's retention numbers match what the server keeps (worker/auth/prune.js)", () => {
+    const html = read("privacy.html");
+    assert.ok(html.includes(`for ${SESSION_RETENTION_DAYS} days, then delete it`), "ended sessions");
+    assert.ok(html.includes(`run out after ${MAGIC_LINK_TTL_MS / 60000} minutes`), "link lifetime");
+    assert.match(html, /a day or two after it runs out/, "links are pruned nightly, a day after expiry");
+    assert.match(html, /attempt counts are deleted after about two days/, "auth_attempts windows older than two days");
   });
 
   it("the sign-in page loads Turnstile only from Cloudflare, in explicit mode", () => {
