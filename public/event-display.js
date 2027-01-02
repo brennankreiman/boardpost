@@ -105,6 +105,11 @@ export function rowEventDate(iso) {
 const weekdayOnlyFmt = new Intl.DateTimeFormat("en-US", { weekday: "short", timeZone: "UTC" });
 const monthDayFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
 
+/** The label over an event's dates: "Dates" when it runs over several days, else "Event date". */
+export function eventDatesLabel(event) {
+  return lastEventDay(event) === event.eventDate ? "Event date" : "Dates";
+}
+
 /**
  * An event's dates as one phrase. One day: "Sun, Apr 18" on a row, "Apr 18, 2027" in the detail
  * (as before). Several days (a valid endDate, via lastEventDay): "Sat–Sun, Apr 17–18",
@@ -113,11 +118,6 @@ const monthDayFmt = new Intl.DateTimeFormat("en-US", { month: "short", day: "num
  * @param {{ eventDate: string, endDate?: string|null }} event
  * @param {{ year?: boolean }} options `year: true` for the detail, false for rows and the timeline card.
  */
-/** The label over an event's dates: "Dates" when it runs over several days, else "Event date". */
-export function eventDatesLabel(event) {
-  return lastEventDay(event) === event.eventDate ? "Event date" : "Dates";
-}
-
 export function eventDatesText(event, { year = false } = {}) {
   const start = event.eventDate;
   const end = lastEventDay(event);
