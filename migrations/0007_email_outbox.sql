@@ -4,6 +4,11 @@
 -- message here instead of sending it, so QA can read sign-in links without a real inbox or
 -- provider quota. Read through GET /api/admin/dev/outbox (Cloudflare Access), which answers 404
 -- unless the env is in capture mode. Pruned nightly after 7 days.
+--
+-- In capture mode this table holds raw sign-in links (inside text_body/html_body), unlike
+-- 0006's tables, which store only token hashes: reading them is its purpose. Each link still
+-- runs out after 15 minutes and works once, and rows are pruned after 7 days. Production
+-- (EMAIL_MODE=send) never writes here.
 
 CREATE TABLE email_outbox (
   id         INTEGER PRIMARY KEY AUTOINCREMENT,

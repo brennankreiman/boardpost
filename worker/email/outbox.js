@@ -1,7 +1,7 @@
 /**
  * GET /api/admin/dev/outbox: captured emails, newest first, for QA (EMAIL_MODE=capture only).
- * Reached only through worker/admin/index.js (Cloudflare Access). 404 in any other mode, so
- * production (EMAIL_MODE=send) never shows it.
+ * Reached only through worker/admin/index.js (Cloudflare Access). 404 in any other mode, unset
+ * included, so production (EMAIL_MODE=send) never shows it.
  *
  * Query: to (an email), limit 1 to 50 (default 20).
  * Item: { id, to, subject, text, html, tag, createdAt }

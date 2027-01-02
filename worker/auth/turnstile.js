@@ -3,7 +3,7 @@
  * submit. The site key is public (the page uses it); TURNSTILE_SECRET is a Worker secret.
  *
  * Fails closed: without TURNSTILE_SECRET every check fails with turnstile_unconfigured.
- * Cloudflare's documented test secrets (1x…AA, 2x…AA, 3x…AA) are accepted only when the request
+ * Cloudflare's documented test secrets (TURNSTILE_TEST_SECRETS) are accepted only when the request
  * is for localhost, so a test key set by mistake on staging or production passes nothing.
  * With a real secret, the answer must be success for the expected action and hostname.
  *
@@ -17,7 +17,13 @@
 export const TURNSTILE_VERIFY_URL = "https://challenges.cloudflare.com/turnstile/v0/siteverify";
 export const TURNSTILE_TIMEOUT_MS = 5000;
 export const MAX_TURNSTILE_TOKEN_CHARS = 2048;
-const TEST_SECRET = /^[123]x0{33}AA$/;
+// Cloudflare's documented test secrets (developers.cloudflare.com/turnstile/troubleshooting/testing/):
+// 1x0000000000000000000000000000000AA always passes, 2x… always fails, 3x… answers "token spent".
+export const TURNSTILE_TEST_SECRETS = Object.freeze([
+  "1x0000000000000000000000000000000AA",
+  "2x0000000000000000000000000000000AA",
+  "3x0000000000000000000000000000000AA",
+]);
 const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /**
@@ -30,7 +36,7 @@ const LOCAL_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 export async function verifyTurnstile(env, token, { action, hostname, remoteIp = null, fetch = globalThis.fetch }) {
   const secret = String(env?.TURNSTILE_SECRET ?? "").trim();
   if (!secret) return fail("turnstile_unconfigured", "TURNSTILE_SECRET is not set");
-  const testSecret = TEST_SECRET.test(secret);
+  const testSecret = TURNSTILE_TEST_SECRETS.includes(secret);
   if (testSecret && !LOCAL_HOSTS.has(hostname)) return fail("turnstile_unconfigured", "a Turnstile test secret is set off localhost");
   if (typeof token !== "string" || !token || token.length > MAX_TURNSTILE_TOKEN_CHARS) return { ok: false, code: "turnstile_missing" };
 
