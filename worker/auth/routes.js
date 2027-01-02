@@ -7,6 +7,7 @@
  *   POST /api/auth/start    { email, turnstileToken } → 202; emails a sign-in link
  *   POST /api/auth/verify   { token } → 200 and the session cookie
  *   POST /api/auth/logout   → 204; ends this browser's session
+ *   POST /api/auth/logout-all → 204; ends every session of the signed-in user, on every device
  *   GET  /api/me            the signed-in user, or 401
  *
  * Every response is private (no-store, noindex) and carries no CORS headers. Every POST must be same-origin
@@ -27,7 +28,7 @@ import { turnstileConfig } from "./config.js";
 import { clearSessionCookie, readSessionCookie, sessionCookie } from "./cookies.js";
 import { normalizeEmail, requestIpPrefix } from "./identity.js";
 import { createMagicLink } from "./magic-link.js";
-import { readSession, revokeSession } from "./sessions.js";
+import { readSession, revokeSession, revokeUserSessions } from "./sessions.js";
 import { verifyTurnstile } from "./turnstile.js";
 import { completeSignIn } from "./users.js";
 
@@ -73,7 +74,12 @@ async function route(request, pathname, context) {
     if (!read) return methodNotAllowed("GET, HEAD");
     return me(request, context);
   }
-  const post = { "/api/auth/start": start, "/api/auth/verify": verify, "/api/auth/logout": logout }[pathname];
+  const post = {
+    "/api/auth/start": start,
+    "/api/auth/verify": verify,
+    "/api/auth/logout": logout,
+    "/api/auth/logout-all": logoutAll,
+  }[pathname];
   if (!post) return jsonError(404, "not_found", "Not found.");
   if (request.method !== "POST") return methodNotAllowed("POST");
   if (!isSameOriginRequest(request)) return jsonError(403, "cross_origin", "This request must come from boardpost itself.");
@@ -176,6 +182,17 @@ async function verify(request, context) {
 async function logout(request, { env, now }) {
   const token = readSessionCookie(request);
   if (token) await revokeSession(env.DB, token, { now });
+  const response = new Response(null, { status: 204 });
+  response.headers.append("Set-Cookie", clearSessionCookie());
+  return response;
+}
+
+// Sign out everywhere. Only a live session names the user: an expired, revoked or unknown cookie
+// ends nothing (the other sessions stay), and the answer is the same 204 either way.
+async function logoutAll(request, { env, now }) {
+  const token = readSessionCookie(request);
+  const current = token ? await readSession(env.DB, token, { now }) : null;
+  if (current) await revokeUserSessions(env.DB, current.user.id, { now });
   const response = new Response(null, { status: 204 });
   response.headers.append("Set-Cookie", clearSessionCookie());
   return response;

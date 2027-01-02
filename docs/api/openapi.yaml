@@ -161,6 +161,26 @@ paths:
         "405": { $ref: "#/components/responses/Error" }
         "415": { $ref: "#/components/responses/Error" }
 
+  /api/auth/logout-all:
+    post:
+      tags: [auth]
+      summary: Sign out everywhere
+      description: >-
+        Ends every session of the signed-in user, on every device, and clears this browser's cookie.
+        Only a live session names the user: without one (no cookie, or an expired, revoked or
+        unknown one) nothing is ended, and the answer is the same 204. Same-origin JSON POST, like
+        the other sign-in POSTs; the body is ignored (send `{}`).
+      security: [{ sessionCookie: [] }, {}]
+      responses:
+        "204":
+          description: Signed out everywhere (also when already signed out). Clears the cookie.
+          headers:
+            Set-Cookie: { schema: { type: string } }
+        "403": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
   /api/me:
     get:
       tags: [auth]
