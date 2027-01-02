@@ -122,10 +122,10 @@ describe("auth-view rules", () => {
     assert.equal(signedInUser({ ok: true, status: 200, data: null }), null);
   });
 
-  it("meState: 200 {user: null} and 401 are signed out; a 503 or offline is can't-tell, not signed out", () => {
+  it("meState: 200 {user: null} is signed out; a 503, offline or anything else is can't-tell, not signed out", () => {
     assert.equal(meState({ ok: true, status: 200, data: { user: { id: "u1", email: "a@b.co" }, session: {} } }), "in");
     assert.equal(meState({ ok: true, status: 200, data: { user: null } }), "out");
-    assert.equal(meState({ ok: false, status: 401, error: { code: "unauthorized" } }), "out");
+    assert.equal(meState({ ok: false, status: 401, error: { code: "unauthorized" } }), "unknown", "no sign-in route answers 401");
     assert.equal(meState({ ok: false, status: 503, error: { code: "sign_in_unavailable" } }), "unknown");
     assert.equal(meState({ ok: false, status: 0, error: { code: "network" } }), "unknown");
     assert.equal(meState({ ok: true, status: 200, data: {} }), "unknown");
@@ -327,6 +327,56 @@ describe("the confirm page (/auth/verify)", () => {
     assert.equal(page.el("verify-title").textContent, "This link isn't complete");
     assert.equal(page.el("verify-submit").hidden, true);
     assert.equal(page.el("verify-new").hidden, false);
+  });
+});
+
+describe("the board's account button (account-menu.js)", () => {
+  // Runs public/account/account-menu.js against a tiny fake DOM with /api/me answering `body`.
+  async function loadMenu(status, body) {
+    const footerLine = { hidden: false, innerHTML: "STATIC" };
+    const appended = [];
+    const actions = { append: (el) => appended.push(el) };
+    const note = { hidden: true, dataset: {}, innerHTML: "", addEventListener() {} };
+    const saved = { document: globalThis.document, window: globalThis.window, fetch: globalThis.fetch };
+    const store = { getItem: () => null, setItem() {}, removeItem() {} };
+    globalThis.document = {
+      querySelector: (sel) => (sel === ".header-actions" ? actions : null),
+      getElementById: (id) => ({ "organizer-footer": footerLine, "account-note": note })[id] ?? null,
+      addEventListener() {},
+      createElement: () => {
+        const listeners = {};
+        const child = { hidden: true, getAttribute: () => "false", setAttribute() {}, addEventListener() {} };
+        return { className: "", innerHTML: "", addEventListener: (t, fn) => (listeners[t] = fn), querySelector: () => child };
+      },
+    };
+    globalThis.window = { location: { pathname: "/", search: "?event=evt-1" }, sessionStorage: store };
+    globalThis.fetch = async () => new Response(body === undefined ? null : JSON.stringify(body), { status });
+    try {
+      await import(`../public/account/account-menu.js?case=${Math.random()}`);
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    } finally {
+      Object.assign(globalThis, saved);
+    }
+    return { footerLine, appended };
+  }
+
+  it("a 503 from /api/me leaves the page as served: no account button, footer untouched", async () => {
+    const page = await loadMenu(503, { error: { code: "sign_in_unavailable", message: "x" } });
+    assert.equal(page.footerLine.innerHTML, "STATIC");
+    assert.equal(page.footerLine.hidden, false);
+    assert.equal(page.appended.length, 0);
+  });
+
+  it("signed out (200 {user: null}) rewrites the footer line to come back to this page", async () => {
+    const page = await loadMenu(200, { user: null });
+    assert.match(page.footerLine.innerHTML, /href="\/signin\?next=%2F%3Fevent%3Devt-1">Sign in</);
+    assert.equal(page.appended.length, 0);
+  });
+
+  it("signed in adds the account button and hides the footer line", async () => {
+    const page = await loadMenu(200, { user: { id: "u1", email: "a@b.co" }, session: {} });
+    assert.equal(page.appended.length, 1);
+    assert.equal(page.footerLine.hidden, true);
   });
 });
 

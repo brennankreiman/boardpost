@@ -13,13 +13,12 @@ export const SIGNED_IN_NOTE_KEY = "bp-signed-in-note";
 export const TURNSTILE_ACTION = "sign_in";
 
 /**
- * What GET /api/me says: "in", "out" or "unknown". Signed out is 200 {user: null} (older
- * servers answered 401, which also counts). A 503, a network failure or anything else means we
- * can't tell, which is not the same as signed out.
+ * What GET /api/me says: "in", "out" or "unknown". Signed out is 200 {user: null}. A 503, a
+ * network failure or anything else means we can't tell, which is not the same as signed out.
  */
 export function meState(result) {
   if (signedInUser(result)) return "in";
-  if ((result?.ok && result.data?.user === null) || result?.status === 401) return "out";
+  if (result?.ok && result.data?.user === null) return "out";
   return "unknown";
 }
 
