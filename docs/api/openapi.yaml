@@ -43,8 +43,145 @@ tags:
     description: |
       The browser admin area behind Cloudflare Access (Phase 2). Separate from the Bearer-token
       moderation API, which is unchanged.
+  - name: auth
+    description: |
+      Organizer sign-in (Phase 3) with an emailed magic link and a session cookie. Every answer is
+      `Cache-Control: no-store` with no CORS headers. Every POST must be same-origin
+      (`Sec-Fetch-Site: same-origin`, else a matching `Origin`; 403 `cross_origin`) and declare
+      `Content-Type: application/json` (415). Bodies are at most 4 KiB (413). These routes read only
+      the session cookie; `/api/admin/*` reads only Cloudflare Access. See docs/api/organizer-sign-in.md.
 
 paths:
+  /api/auth/config:
+    get:
+      tags: [auth]
+      summary: The Turnstile site key for the sign-in page
+      description: >-
+        Dev and staging answer with Cloudflare's always-pass test site key; production with the real
+        one, and 503 `sign_in_unavailable` until its keys are set.
+      responses:
+        "200":
+          description: The site key.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [turnstileSiteKey]
+                properties:
+                  turnstileSiteKey: { type: string, example: 1x00000000000000000000AA }
+        "405": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
+  /api/auth/start:
+    post:
+      tags: [auth]
+      summary: Email a sign-in link
+      description: >-
+        Checks Turnstile (action `sign_in`), then emails a link to `<origin>/auth/verify#t=<token>`
+        (15 minutes, single use). Answers 202 whether or not the address has an account, and also
+        when an hourly limit (5 links per email, 20 per IP) stops the email. A per-minute burst limit
+        (10 per IP) answers 429 before Turnstile is called.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, turnstileToken]
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+                turnstileToken: { type: string, maxLength: 2048, description: "The widget's cf-turnstile-response." }
+      responses:
+        "202":
+          description: Check your email.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, enum: [sent] }
+                  message: { type: string }
+        "400": { description: "`invalid_email`, `turnstile_failed` or `invalid_body`.", $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { description: "`sign_in_unavailable` (Turnstile or email not set up) or `email_unavailable` (the provider is down or its daily cap is reached; Retry-After).", $ref: "#/components/responses/Error" }
+
+  /api/auth/verify:
+    post:
+      tags: [auth]
+      summary: Use a sign-in link and start a session
+      description: >-
+        The confirm page at `/auth/verify` reads the token from the URL fragment and posts it here
+        (opening the link itself uses nothing up, so mail scanners can't spend it). Success sets the
+        session cookie and ends any session this browser already had. After 10 failed tokens an hour
+        from one IP, every try from it is 429.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+      responses:
+        "200":
+          description: Signed in. Sets `__Host-bp_session`.
+          headers:
+            Set-Cookie: { schema: { type: string } }
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { type: object, properties: { id: { type: string }, email: { type: string } } }
+                  session: { type: object, properties: { expiresAt: { type: string, format: date-time } } }
+        "400": { description: "`invalid_link`: unknown, expired or used (one message for all).", $ref: "#/components/responses/Error" }
+        "403": { description: "`account_disabled` or `cross_origin`.", $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/Error" }
+        "503": { $ref: "#/components/responses/Error" }
+
+  /api/auth/logout:
+    post:
+      tags: [auth]
+      summary: Sign out this browser
+      security: [{ sessionCookie: [] }, {}]
+      responses:
+        "204":
+          description: Signed out (also when already signed out). Clears the cookie.
+          headers:
+            Set-Cookie: { schema: { type: string } }
+        "403": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+
+  /api/me:
+    get:
+      tags: [auth]
+      summary: Who is signed in
+      description: >-
+        401 `unauthorized` without a live session (a dead cookie is cleared). When the call pushes
+        the session's idle expiry forward (at most daily), the cookie is re-sent with the new Max-Age.
+      security: [{ sessionCookie: [] }]
+      responses:
+        "200":
+          description: The signed-in user.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user: { type: object, properties: { id: { type: string }, email: { type: string } } }
+                  session: { type: object, properties: { expiresAt: { type: string, format: date-time } } }
+        "401": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/Error" }
+
   /api/events:
     get:
       tags: [public]
@@ -780,6 +917,11 @@ components:
       type: http
       scheme: bearer
       description: "`MODERATION_TOKEN` Worker secret. Actor `bot:boardpost-review`. Scopes: list, flag, reject, publish."
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: __Host-bp_session
+      description: "Organizer session (HttpOnly, Secure, SameSite=Lax). Set by POST /api/auth/verify; 30 days idle, 90 days at most."
     adminToken:
       type: http
       scheme: bearer

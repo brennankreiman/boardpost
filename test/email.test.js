@@ -251,18 +251,10 @@ describe("GET /api/admin/dev/outbox", { skip }, () => {
 
 describe("verifyTurnstile", () => {
   const SECRET = "0x4AAAAAAAreal-secret";
+  // Production with real keys: the strict path (action and hostname must match).
+  const PROD = { DEPLOY_ENV: "production", TURNSTILE_SITE_KEY: "0x4AAAAAAAreal-site-key", TURNSTILE_SECRET: SECRET };
   const opts = (fetch, extra = {}) => ({ action: "sign_in", hostname: "boardpost.app", remoteIp: "203.0.113.7", fetch, ...extra });
   const ok = (extra = {}) => json(200, { success: true, action: "sign_in", hostname: "boardpost.app", "error-codes": [], ...extra });
-
-  it("passes a good token, posting secret, response and remoteip as a form", async () => {
-    const { fetch, calls } = stubFetch(ok());
-    assert.deepEqual(await verifyTurnstile({ TURNSTILE_SECRET: SECRET }, "tok", opts(fetch)), { ok: true });
-    assert.equal(calls[0].url, TURNSTILE_VERIFY_URL);
-    assert.equal(calls[0].init.method, "POST");
-    assert.ok(calls[0].init.signal instanceof AbortSignal);
-    assert.deepEqual(Object.fromEntries(calls[0].body), { secret: SECRET, response: "tok", remoteip: "203.0.113.7" });
-  });
-
   // The documented values, typed out (not built), so a wrong pattern can't match a wrong test value.
   const PASS = "1x0000000000000000000000000000000AA";
   const FAIL = "2x0000000000000000000000000000000AA";
@@ -270,47 +262,74 @@ describe("verifyTurnstile", () => {
   // What siteverify answers for a test secret: hostname example.com, and no action.
   const testPass = () => json(200, { success: true, challenge_ts: "2027-03-01T12:00:00.000Z", hostname: "example.com", "error-codes": [] });
 
+  it("passes a good token on production, posting secret, response and remoteip as a form", async () => {
+    const { fetch, calls } = stubFetch(ok());
+    assert.deepEqual(await verifyTurnstile(PROD, "tok", opts(fetch)), { ok: true });
+    assert.equal(calls[0].url, TURNSTILE_VERIFY_URL);
+    assert.equal(calls[0].init.method, "POST");
+    assert.ok(calls[0].init.signal instanceof AbortSignal);
+    assert.deepEqual(Object.fromEntries(calls[0].body), { secret: SECRET, response: "tok", remoteip: "203.0.113.7" });
+  });
+
   it("knows exactly Cloudflare's three documented test secrets (35 characters, 31 zeros)", () => {
     assert.deepEqual([...TURNSTILE_TEST_SECRETS], [PASS, FAIL, SPENT]);
     for (const secret of TURNSTILE_TEST_SECRETS) assert.equal(secret.length, 35);
   });
 
-  it("fails closed without a secret, and with any test secret off localhost, before any request", async (t) => {
+  it("production fails closed without a secret or site key, and refuses every test secret, before any request", async (t) => {
     quiet(t);
     const { fetch, calls } = stubFetch(testPass());
-    assert.deepEqual(await verifyTurnstile({}, "tok", opts(fetch)), { ok: false, code: "turnstile_unconfigured" });
-    assert.deepEqual(await verifyTurnstile({ TURNSTILE_SECRET: " " }, "tok", opts(fetch)), { ok: false, code: "turnstile_unconfigured" });
+    const refused = { ok: false, code: "turnstile_unconfigured" };
+    assert.deepEqual(await verifyTurnstile({ ...PROD, TURNSTILE_SECRET: undefined }, "tok", opts(fetch)), refused);
+    assert.deepEqual(await verifyTurnstile({ ...PROD, TURNSTILE_SECRET: " " }, "tok", opts(fetch)), refused);
+    assert.deepEqual(await verifyTurnstile({ ...PROD, TURNSTILE_SITE_KEY: "" }, "tok", opts(fetch)), refused);
     for (const secret of [PASS, FAIL, SPENT]) {
-      for (const hostname of ["boardpost.app", "staging.boardpost.app"]) {
-        assert.deepEqual(await verifyTurnstile({ TURNSTILE_SECRET: secret }, "XXXX.DUMMY.TOKEN.XXXX", opts(fetch, { hostname })), { ok: false, code: "turnstile_unconfigured" }, `${secret} on ${hostname}`);
-      }
+      assert.deepEqual(await verifyTurnstile({ ...PROD, TURNSTILE_SECRET: secret }, "XXXX.DUMMY.TOKEN.XXXX", opts(fetch)), refused, secret);
+    }
+    assert.deepEqual(await verifyTurnstile({ ...PROD, TURNSTILE_SITE_KEY: "1x00000000000000000000AA" }, "tok", opts(fetch)), refused);
+    assert.equal(calls.length, 0);
+  });
+
+  it("a missing, blank or unknown DEPLOY_ENV is production: test keys refused there too", async (t) => {
+    quiet(t);
+    const { fetch, calls } = stubFetch(testPass());
+    for (const deploy of [undefined, "", " ", "Staging", "prod", "development", "staging ", "preview"]) {
+      const env = { DEPLOY_ENV: deploy, TURNSTILE_SECRET: PASS };
+      assert.deepEqual(await verifyTurnstile(env, "XXXX.DUMMY.TOKEN.XXXX", opts(fetch)), { ok: false, code: "turnstile_unconfigured" }, JSON.stringify(deploy));
+      assert.deepEqual(await verifyTurnstile({ DEPLOY_ENV: deploy }, "XXXX.DUMMY.TOKEN.XXXX", opts(fetch)), { ok: false, code: "turnstile_unconfigured" }, `${JSON.stringify(deploy)} with no keys`);
     }
     assert.equal(calls.length, 0);
   });
 
-  it("on localhost the always-pass test secret passes with its real answer (hostname example.com, no action)", async () => {
-    const { fetch, calls } = stubFetch(testPass());
-    for (const hostname of ["localhost", "127.0.0.1"]) {
-      assert.deepEqual(await verifyTurnstile({ TURNSTILE_SECRET: PASS }, "XXXX.DUMMY.TOKEN.XXXX", opts(fetch, { hostname })), { ok: true }, hostname);
+  it("dev and staging use the always-pass test secret by default, and accept its real answer (hostname example.com, no action)", async () => {
+    for (const deploy of ["dev", "staging"]) {
+      const { fetch, calls } = stubFetch(testPass());
+      assert.deepEqual(await verifyTurnstile({ DEPLOY_ENV: deploy }, "XXXX.DUMMY.TOKEN.XXXX", opts(fetch, { hostname: "staging.boardpost.app" })), { ok: true }, deploy);
+      assert.equal(Object.fromEntries(calls[0].body).secret, PASS);
     }
-    assert.equal(Object.fromEntries(calls[0].body).secret, PASS);
     const { fetch: no } = stubFetch(json(200, { success: false, "error-codes": ["invalid-input-response"] }));
-    assert.deepEqual(await verifyTurnstile({ TURNSTILE_SECRET: FAIL }, "XXXX.DUMMY.TOKEN.XXXX", opts(no, { hostname: "localhost" })), { ok: false, code: "turnstile_failed" });
+    assert.deepEqual(await verifyTurnstile({ DEPLOY_ENV: "staging", TURNSTILE_SECRET: FAIL }, "XXXX.DUMMY.TOKEN.XXXX", opts(no)), { ok: false, code: "turnstile_failed" });
     const { fetch: spent } = stubFetch(json(200, { success: false, "error-codes": ["timeout-or-duplicate"] }));
-    assert.deepEqual(await verifyTurnstile({ TURNSTILE_SECRET: SPENT }, "XXXX.DUMMY.TOKEN.XXXX", opts(spent, { hostname: "localhost" })), { ok: false, code: "turnstile_failed" });
+    assert.deepEqual(await verifyTurnstile({ DEPLOY_ENV: "staging", TURNSTILE_SECRET: SPENT }, "XXXX.DUMMY.TOKEN.XXXX", opts(spent)), { ok: false, code: "turnstile_failed" });
   });
 
-  it("a near-miss of a test secret is treated as a real secret, so the test answer is refused", async () => {
+  it("staging with a real secret set checks action and hostname like production", async () => {
+    const { fetch } = stubFetch(testPass());
+    assert.deepEqual(await verifyTurnstile({ DEPLOY_ENV: "staging", TURNSTILE_SECRET: SECRET }, "tok", opts(fetch)), { ok: false, code: "turnstile_failed" });
+  });
+
+  it("a near-miss of a test secret is a real secret, so the test answer is refused", async () => {
     const { fetch } = stubFetch(testPass());
     for (const secret of [`1x${"0".repeat(33)}AA`, `1x${"0".repeat(30)}AA`, "4x0000000000000000000000000000000AA"]) {
-      assert.deepEqual(await verifyTurnstile({ TURNSTILE_SECRET: secret }, "XXXX.DUMMY.TOKEN.XXXX", opts(fetch, { hostname: "localhost" })), { ok: false, code: "turnstile_failed" }, secret);
+      assert.deepEqual(await verifyTurnstile({ ...PROD, TURNSTILE_SECRET: secret }, "XXXX.DUMMY.TOKEN.XXXX", opts(fetch)), { ok: false, code: "turnstile_failed" }, secret);
+      assert.deepEqual(await verifyTurnstile({ DEPLOY_ENV: "staging", TURNSTILE_SECRET: secret }, "XXXX.DUMMY.TOKEN.XXXX", opts(fetch)), { ok: false, code: "turnstile_failed" }, `${secret} on staging`);
     }
   });
 
   it("a missing or oversized token is turnstile_missing, with no request", async () => {
     const { fetch, calls } = stubFetch(ok());
     for (const token of [undefined, null, "", 7, "x".repeat(2049)]) {
-      assert.deepEqual(await verifyTurnstile({ TURNSTILE_SECRET: SECRET }, token, opts(fetch)), { ok: false, code: "turnstile_missing" }, String(token));
+      assert.deepEqual(await verifyTurnstile(PROD, token, opts(fetch)), { ok: false, code: "turnstile_missing" }, String(token));
     }
     assert.equal(calls.length, 0);
   });
@@ -318,7 +337,7 @@ describe("verifyTurnstile", () => {
   it("refuses an unsuccessful answer, or one for another action or hostname", async () => {
     for (const answer of [ok({ success: false }), ok({ success: "true" }), ok({ action: "apply" }), ok({ hostname: "evil.example" }), ok({ hostname: undefined })]) {
       const { fetch } = stubFetch(answer);
-      assert.deepEqual(await verifyTurnstile({ TURNSTILE_SECRET: SECRET }, "tok", opts(fetch)), { ok: false, code: "turnstile_failed" });
+      assert.deepEqual(await verifyTurnstile(PROD, "tok", opts(fetch)), { ok: false, code: "turnstile_failed" });
     }
   });
 
@@ -326,13 +345,13 @@ describe("verifyTurnstile", () => {
     quiet(t);
     // Even a 5xx whose body looks like a pass is refused.
     const { fetch } = stubFetch(json(500, { success: true, action: "sign_in", hostname: "boardpost.app" }));
-    assert.deepEqual(await verifyTurnstile({ TURNSTILE_SECRET: SECRET }, "tok", opts(fetch)), { ok: false, code: "turnstile_unavailable" });
+    assert.deepEqual(await verifyTurnstile(PROD, "tok", opts(fetch)), { ok: false, code: "turnstile_unavailable" });
     const timeout = async () => {
       throw new DOMException("timed out", "TimeoutError");
     };
-    assert.deepEqual(await verifyTurnstile({ TURNSTILE_SECRET: SECRET }, "tok", opts(timeout)), { ok: false, code: "turnstile_unavailable" });
+    assert.deepEqual(await verifyTurnstile(PROD, "tok", opts(timeout)), { ok: false, code: "turnstile_unavailable" });
     const garbage = stubFetch(new Response("not json", { status: 200 }));
-    assert.deepEqual(await verifyTurnstile({ TURNSTILE_SECRET: SECRET }, "tok", opts(garbage.fetch)), { ok: false, code: "turnstile_unavailable" });
+    assert.deepEqual(await verifyTurnstile(PROD, "tok", opts(garbage.fetch)), { ok: false, code: "turnstile_unavailable" });
   });
 });
 

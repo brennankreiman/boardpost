@@ -39,3 +39,15 @@ export async function countAttempt(db, name, subject, { now }) {
     retryAfterSeconds: Math.max(1, Math.ceil((start + rule.windowMs - now.getTime()) / 1000)),
   };
 }
+
+/** The current count for a limit without adding to it (0 when nothing was counted this window). */
+export async function attemptCount(db, name, subject, { now }) {
+  const rule = AUTH_LIMITS[name];
+  if (!rule) throw new Error(`Unknown auth limit: ${name}`);
+  const start = Math.floor(now.getTime() / rule.windowMs) * rule.windowMs;
+  const count = await db
+    .prepare("SELECT count FROM auth_attempts WHERE key = ? AND window_start = ?")
+    .bind(`${name}:${subject ?? "unknown"}`, new Date(start).toISOString())
+    .first("count");
+  return { count: count ?? 0, limit: rule.limit, over: (count ?? 0) >= rule.limit, retryAfterSeconds: Math.max(1, Math.ceil((start + rule.windowMs - now.getTime()) / 1000)) };
+}

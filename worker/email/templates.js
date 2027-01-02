@@ -9,11 +9,14 @@ const escapeHtml = (value) =>
   String(value).replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 
 /**
- * The sign-in email for `link` (the https URL of the confirm page, token included).
+ * The sign-in email for `link` (the https URL of the confirm page, token in the fragment; plain
+ * http only for local dev on localhost).
  * @returns {{ subject: string, text: string, html: string, tag: "sign_in" }}
  */
 export function signInEmail({ link }) {
-  if (typeof link !== "string" || !link.startsWith("https://")) throw new Error("signInEmail needs an https link");
+  if (typeof link !== "string" || !/^(https:\/\/|http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\/)/.test(link)) {
+    throw new Error("signInEmail needs an https link (http only for localhost)");
+  }
   const minutes = Math.round(MAGIC_LINK_TTL_MS / 60000);
   const subject = "Your boardpost sign-in link";
   const text = [
