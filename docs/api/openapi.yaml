@@ -492,6 +492,84 @@ paths:
         "429": { $ref: "#/components/responses/Error" }
         "503": { $ref: "#/components/responses/Error" }
 
+  /api/admin/pending:
+    get:
+      tags: [admin]
+      summary: The moderation queue for a signed-in admin
+      description: >-
+        `GET /api/moderation/pending` for actor `admin:<email>` (admin scopes), behind the Access gate.
+        It takes the same query, gives the same response and logs the same way (`list_pending` in
+        `moderation_log`).
+      security: [{ cloudflareAccess: [] }]
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 200, default: 50 } }
+        - { name: cursor, in: query, schema: { type: string } }
+        - { name: flagged, in: query, schema: { type: string, enum: ["0", "1"] } }
+        - { name: editedSinceFlag, in: query, schema: { type: string, enum: ["1"] } }
+      responses:
+        "200":
+          description: One page, oldest first.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: "#/components/schemas/PendingEvent" } }
+                  nextCursor: { type: [string, "null"] }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
+  /api/admin/events/{id}/{action}:
+    post:
+      tags: [admin]
+      summary: Publish, reject or unpublish as a signed-in admin
+      description: >-
+        The moderation API's `/api/moderation/{id}/{action}` for actor `admin:<email>`, with the admin
+        token's scopes (no flag), behind the Access gate. The request must be same-origin and send
+        `Content-Type: application/json` (415 otherwise). It runs the same checks in the same order,
+        gives the same responses and writes the same `moderation_log` rows. Two differences: `actor`
+        is filled in by the server (`{ version: "admin-web" }`; a sent one is ignored), and publish's
+        `decision` defaults to `approve` (`auto_post` is 403). Idempotency keys are per actor, so
+        they never collide with the Bearer token's. Bodies:
+        publish `{ expectedRevision }`;
+        reject `{ expectedRevision, reasonCodes, publicSummary }`;
+        unpublish `{ expectedRevision, publicSummary }`.
+      security: [{ cloudflareAccess: [] }]
+      parameters:
+        - $ref: "#/components/parameters/EventId"
+        - { name: action, in: path, required: true, schema: { type: string, enum: [publish, reject, unpublish] } }
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [expectedRevision]
+              properties:
+                expectedRevision: { type: integer, minimum: 1 }
+                decision: { type: string, enum: [approve], description: Publish only; the default. }
+                reasonCodes: { type: array, items: { type: string }, description: "Reject only; see `rejectReasonCodes` in whoami." }
+                publicSummary: { type: string, minLength: 1, maxLength: 280, description: Reject and unpublish (required there). }
+      responses:
+        "200": { $ref: "#/components/responses/MutationOk" }
+        "400": { $ref: "#/components/responses/Error" }
+        "401": { $ref: "#/components/responses/Error" }
+        "403": { $ref: "#/components/responses/Error" }
+        "404": { $ref: "#/components/responses/Error" }
+        "405": { $ref: "#/components/responses/Error" }
+        "409": { $ref: "#/components/responses/Error" }
+        "412": { $ref: "#/components/responses/Error" }
+        "413": { $ref: "#/components/responses/Error" }
+        "415": { $ref: "#/components/responses/Error" }
+        "422": { $ref: "#/components/responses/Error" }
+        "428": { $ref: "#/components/responses/Error" }
+        "429": { $ref: "#/components/responses/RateLimited" }
+
   /api/admin/history:
     get:
       tags: [admin]
@@ -565,9 +643,13 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [email]
+                required: [email, rejectReasonCodes]
                 properties:
                   email: { type: string, description: "Lowercased Access email; the actor is `admin:<email>`." }
+                  rejectReasonCodes:
+                    type: array
+                    items: { type: string }
+                    description: The reasonCodes that reject accepts, for the page's picker.
         "401": { $ref: "#/components/responses/Error" }
         "403": { $ref: "#/components/responses/Error" }
         "405": { $ref: "#/components/responses/Error" }

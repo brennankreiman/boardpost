@@ -2,9 +2,11 @@
  * The admin area, signed in with Cloudflare Access (worker/admin/access.js).
  *
  *   /admin, /admin/*, /admin.*         the admin page (static files from public/, behind the check)
- *   GET  /api/admin/whoami             {email} for whoever is signed in
+ *   GET  /api/admin/whoami             {email, rejectReasonCodes} for whoever is signed in
  *   GET  /api/admin/history            recent moderation actions (worker/admin/history.js)
  *   POST /api/admin/events/:id/edit    edit an event's fields (worker/admin/edit.js)
+ *   GET  /api/admin/pending            the moderation queue         } the moderation API's calls
+ *   POST /api/admin/events/:id/publish | reject | unpublish          } for actor admin:<email>
  *
  * Every admin response fails closed and is private: a request that doesn't verify gets 401/403
  * JSON on /api/admin/* and a plain 403 page on /admin*, and 503 when the Access certs can't be
@@ -21,6 +23,8 @@
 import { AccessError, verifyAccess } from "./access.js";
 import { handleEdit } from "./edit.js";
 import { handleHistory } from "./history.js";
+import { REJECT_REASON_CODES } from "../moderation/checks.js";
+import { handleAdminModeration } from "../moderation/index.js";
 import { isJsonRequest, isSameOriginRequest } from "./same-origin.js";
 
 export const ADMIN_API_PREFIX = "/api/admin/";
@@ -71,22 +75,36 @@ export async function handleAdmin(request, env, options = {}) {
 }
 
 const EDIT_PATH = /^\/api\/admin\/events\/([^/]+)\/edit$/;
+// Flag is the review bot's structured check record, not a human action, so it isn't offered here
+// (the admin token's scopes don't include it either).
+const MODERATE_PATH = /^\/api\/admin\/events\/([^/]+)\/(publish|reject|unpublish)$/;
 
 async function routeApi(request, env, pathname, identity, options) {
   const read = request.method === "GET" || request.method === "HEAD";
   if (pathname === "/api/admin/whoami") {
     if (!read) return methodNotAllowed("GET, HEAD");
-    return Response.json({ email: identity.email });
+    return Response.json({ email: identity.email, rejectReasonCodes: REJECT_REASON_CODES });
   }
   if (pathname === "/api/admin/history") {
     if (!read) return methodNotAllowed("GET, HEAD");
     return handleHistory(request, env);
   }
+  const now = options.now ? () => new Date(options.now()) : () => new Date();
+  if (pathname === "/api/admin/pending") {
+    if (request.method !== "GET") return methodNotAllowed("GET");
+    return handleAdminModeration(request, env, { actor: identity.actor, route: { action: "list_pending", id: null }, path: pathname, now });
+  }
+  const moderate = MODERATE_PATH.exec(pathname);
+  if (moderate) {
+    if (request.method !== "POST") return methodNotAllowed("POST");
+    if (!isJsonRequest(request)) return jsonError(415, "unsupported_media_type", "Send the body as application/json.");
+    const route = { action: moderate[2], id: safeDecode(moderate[1]) };
+    return handleAdminModeration(request, env, { actor: identity.actor, route, path: pathname, now });
+  }
   const edit = EDIT_PATH.exec(pathname);
   if (edit) {
     if (request.method !== "POST") return methodNotAllowed("POST");
     if (!isJsonRequest(request)) return jsonError(415, "unsupported_media_type", "Send the body as application/json.");
-    const now = options.now ? () => new Date(options.now()) : () => new Date();
     return handleEdit(request, env, { actor: identity.actor, id: safeDecode(edit[1]), path: pathname, now });
   }
   return jsonError(404, "not_found", "Not found.");
